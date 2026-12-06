@@ -1,0 +1,7 @@
+(version 1)
+
+# J1（40 ピンソケット）の GND は両面ベタに接続する THT ピン。表面側は Pi 信号の配線が
+# ピン間を通るためスポークが 1 本になる箇所があるが、裏面ベタからも接続されるので 1 本で許容する。
+(rule "J1_GND_spokes"
+  (condition "A.Parent == 'J1'")
+  (constraint min_resolved_spokes 1))
