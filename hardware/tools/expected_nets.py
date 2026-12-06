@@ -12,6 +12,7 @@ generate 後に kicad-cli が出力したネットリストとこの表を突き
                               6=SCKI, 7=LRCK, 8=BCK, 9=DOUT, 10=MD0,
                               11=MD1, 12=FMT, 13=VINL, 14=VINR
   SG-210STF (Epson 2520):     1=ST, 2=GND, 3=OUT, 4=VCC
+  TLV758P (SOT-23-5 DBV, SBVS351D Figure 4-2): 1=IN, 2=GND, 3=EN, 4=FB, 5=OUT
   MCP6002 (SOIC-8):           1=OUTA, 2=VINA-, 3=VINA+, 4=VSS,
                               5=VINB+, 6=VINB-, 7=OUTB, 8=VDD
   Raspberry Pi 40pin:         1,17=3V3 / 2,4=5V /
@@ -26,8 +27,12 @@ generate 後に kicad-cli が出力したネットリストとこの表を突き
 
 EXPECTED: dict[str, set[str]] = {
     "+5V": {"J1.2", "J1.4", "J2.1", "C4.1", "C5.1", "FB1.1"},
-    # PCM1808 アナログ電源（フェライトビーズ後）
-    "/+5VA": {"FB1.2", "U4.3", "C15.1", "C16.1"},
+    # フェライトビーズ後の 5V（LDO 入力）
+    "/+5VF": {"FB1.2", "C23.1", "U5.1", "U5.3"},  # U5.3 = EN（IN に接続して常時有効）
+    # PCM1808 アナログ電源（LDO 出力 4.68V）
+    "/+4V7A": {"U5.5", "R14.1", "C25.1", "C16.1", "C15.1", "U4.3"},
+    # LDO 帰還（R14 75k / R15 10k の分圧点、C25 はフィードフォワード）
+    "/LDO_FB": {"U5.4", "R14.2", "R15.1", "C25.2"},
     "+3V3": {
         "J1.1",
         "J1.17",
@@ -69,10 +74,12 @@ EXPECTED: dict[str, set[str]] = {
         "U4.5",  # PCM1808 DGND
         "U4.12",  # PCM1808 FMT=L（I2S）
         "Y1.2",  # 発振器 GND
+        "U5.2",  # LDO GND
         "U3.4",  # VSS
         "R7.2",
         "R10.2",
         "R11.2",
+        "R15.2",
         "C2.2",
         "C3.2",
         "C4.2",
@@ -92,6 +99,7 @@ EXPECTED: dict[str, set[str]] = {
         "C19.2",
         "C20.2",
         "C21.2",
+        "C23.2",
         "C24.2",
         "D3.1",
         "D4.2",  # 正側クランプ列の終端(K→GND) / 負側クランプ列の始端(GND→A)

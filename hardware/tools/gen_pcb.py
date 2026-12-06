@@ -23,7 +23,10 @@ PCB = ROOT / "acmon-hat" / "acmon-hat.kicad_pcb"
 FPLIB = Path("C:/Program Files/KiCad/10.0/share/kicad/footprints")
 MM = pcbnew.FromMM
 
-POWER_NETS = ("+3V3", "+5V", "GND")
+# 電源ネットクラス（0.5mm）にするネット。ローカルラベルのネットは
+# シート名付きの名前で指定する。Freerouting はピン手前で線幅を半分に
+# 絞るので、既定（0.25mm）のままだと 0.125mm になり最小線幅 0.15mm を下回ることがある
+POWER_NETS = ("+3V3", "+5V", "GND", "/+5VF", "/+4V7A")
 # 基板に持たせる回路図のユーザフィールド（シルクには出さず F.Fab に非表示で置く）
 FIELDS = ("LCSC", "MPN", "Assembly", "Description", "Datasheet")
 
@@ -35,6 +38,8 @@ REF_OFFSETS = (0, 0.5, -0.5, 1, -1, 1.5, -1.5, 2, -2, 3, -3)  # 辺に沿った�
 REF_DISTANCES = (0.1, 0.5, 1.0)  # コートヤードからの離し量
 REF_VERTICAL_COST = 0.6  # 縦書きにする場合の減点
 REF_HIDDEN_COST = 4  # 他部品の下に隠れる場合の減点
+# 自部品より他部品のコートヤードに近い（どの部品の文字か紛らわしい）場合の減点
+REF_AMBIGUOUS_COST = 2
 
 Rect = tuple[float, float, float, float]  # x0, y0, x1, y1 [mm]
 
@@ -57,6 +62,13 @@ def box(b: pcbnew.BOX2I, margin: float = 0.0) -> Rect:
 def overlaps(a: Rect, b: Rect) -> bool:
     """2 つの矩形が重なるか。"""
     return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+
+def rect_dist(x: float, y: float, r: Rect) -> float:
+    """点 (x, y) と矩形の距離（内側なら 0）。"""
+    dx = max(r[0] - x, 0.0, x - r[2])
+    dy = max(r[1] - y, 0.0, y - r[3])
+    return (dx * dx + dy * dy) ** 0.5
 
 
 def set_flag(setter: Callable[[bool], object], *, value: bool) -> None:
@@ -218,6 +230,9 @@ def _best_ref_spot(
             for n, o in soft
             if n != fp.GetReference() and overlaps(r, o)
         )
+        own = rect_dist(x, y, court)
+        if any(n != fp.GetReference() and rect_dist(x, y, o) < own for n, o in soft):
+            cost += REF_AMBIGUOUS_COST
         if best is None or cost < best[0]:
             best = (cost, x, y, ang, r)
     return None if best is None else best[1:]
