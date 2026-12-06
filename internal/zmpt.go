@@ -1,36 +1,28 @@
 package acmon
 
 import (
-	"context"
-	"fmt"
-	"log"
 	"sync/atomic"
 	"time"
-
-	"periph.io/x/conn/v3/physic"
-	"periph.io/x/conn/v3/spi"
-	"periph.io/x/conn/v3/spi/spireg"
 )
 
-// MCP3208 の SPI プロトコル定数とサンプリング既定値。
+// ZMPT 系統の解析の定数。
 const (
-	mcp3208StartSingle = 0x06 // 開始ビット + 単極性モード選択
-	mcp3208ChMask      = 0x07 // 有効チャンネル範囲(0..7)マスク
-	mcp3208ChHiMask    = 0x03 // 上位2bit配置用の下位マスク
-	mcp3208ResultMask  = 0x0F // 12bit 変換結果の上位ニブルマスク
-	mcp3208ChShift     = 6    // チャンネル下位2bitの配置シフト量
-	mcp3208ByteShift   = 8    // 結果の上位/下位バイトを結合するシフト量
-	mcp3208FrameBytes  = 3    // 1変換あたりの SPI 転送バイト数
-	spiBitsPerWord     = 8    // SPI ワード長[bit]
-	minWindowSamples   = 16   // 解析窓の最小サンプル数
-	freq5060SplitHz    = 55.0 // これ未満なら 50Hz 系とみなす公称周波数の境界
+	minWindowSamples = 16   // 解析窓の最小サンプル数
+	freq5060SplitHz  = 55.0 // これ未満なら 50Hz 系とみなす公称周波数の境界
 )
 
-// ZmptSampler は MCP3208 を SPI で連続サンプリングし、窓ごとに
-// RMS / 周波数 / クレストファクタ / サグ・スウェルを算出する。
-type ZmptSampler struct {
-	cfg *Config
-	out *atomic.Pointer[ZmptSnapshot]
+// ZmptAnalyzer は ZMPT 系統のサンプルを窓に貯め、窓ごとに
+// RMS / 周波数 / クレストファクタ / サグ・スウェルを算出してスナップショットを差し替える。
+// 入力元（MCP3208 を SPI で読む AdcSampler、または PCM1808 の R ch を読む SoundcardSampler）
+// によらず共通。呼び出すのは入力元の 1 ゴルーチンだけ。
+type ZmptAnalyzer struct {
+	cfg      *Config
+	out      *atomic.Pointer[ZmptSnapshot]
+	winStart time.Time
+	raw      []float64
+	tsec     []float64
+	cal      float64
+	winLen   int
 
 	// 累積カウンタ（このゴルーチンのみが書く）
 	sagTotal   uint64
@@ -41,139 +33,64 @@ type ZmptSampler struct {
 	inSwell bool
 }
 
-// NewZmptSampler は ZMPT101B+MCP3208 サンプラを生成する。
-func NewZmptSampler(cfg *Config, out *atomic.Pointer[ZmptSnapshot]) *ZmptSampler {
-	return &ZmptSampler{cfg: cfg, out: out}
-}
+// NewZmptAnalyzer は選択中の入力元（cfg.ZmptSource）のサンプルレートと校正係数で解析器を生成する。
+func NewZmptAnalyzer(cfg *Config, out *atomic.Pointer[ZmptSnapshot]) *ZmptAnalyzer {
+	winLen := max(int(float64(cfg.zmptRate())*cfg.ZmptWindow.Seconds()), minWindowSamples)
 
-// readMCP3208 は単発変換コマンドを送り、12bit 値(0..4095)を返す。
-// 単極性: tx[0]=0x06|(ch>>2), tx[1]=(ch&3)<<6, 結果=((rx[1]&0x0F)<<8)|rx[2].
-func readMCP3208(conn spi.Conn, ch int, tx, rx []byte) (int, error) {
-	c := byte(ch) & mcp3208ChMask //nolint:gosec // ch は 0..7 でマスク済み、byte 範囲に収まる
-	tx[0] = mcp3208StartSingle | (c >> 2)
-	tx[1] = (c & mcp3208ChHiMask) << mcp3208ChShift
-	tx[2] = 0x00
-
-	err := conn.Tx(tx, rx)
-	if err != nil {
-		return 0, fmt.Errorf("mcp3208 tx: %w", err)
-	}
-
-	return (int(rx[1]&mcp3208ResultMask) << mcp3208ByteShift) | int(rx[2]), nil
-}
-
-// Run は SPI を開いてサンプリングループを回す。ctx のキャンセルで終了する。
-func (z *ZmptSampler) Run(ctx context.Context) error {
-	conn, port, err := z.openSPI()
-	if err != nil {
-		return err
-	}
-	defer z.closePort(port)
-
-	period := time.Second / time.Duration(z.cfg.ZmptRate)
-
-	winLen := max(int(float64(z.cfg.ZmptRate)*z.cfg.ZmptWindow.Seconds()), minWindowSamples)
-
-	raw := make([]float64, 0, winLen)
-	tsec := make([]float64, 0, winLen)
-	tx := make([]byte, mcp3208FrameBytes)
-	rx := make([]byte, mcp3208FrameBytes)
-
-	next := time.Now()
-	winStart := time.Now()
-
-	log.Printf("zmpt: started rate=%dSPS window=%v ch=%d", z.cfg.ZmptRate, z.cfg.ZmptWindow, z.cfg.ADCChannel)
-
-	for {
-		if err := ctx.Err(); err != nil {
-			return fmt.Errorf("zmpt run stopped: %w", err)
-		}
-
-		next = z.pace(next, period)
-		ts := time.Now()
-
-		v, err := readMCP3208(conn, z.cfg.ADCChannel, tx, rx)
-		if err != nil {
-			z.overruns++
-
-			continue
-		}
-
-		raw = append(raw, float64(v))
-		tsec = append(tsec, ts.Sub(winStart).Seconds())
-
-		if len(raw) >= winLen {
-			z.process(raw, tsec, ts, winStart)
-			raw = raw[:0]
-			tsec = tsec[:0]
-			winStart = ts
-		}
+	return &ZmptAnalyzer{
+		cfg:    cfg,
+		out:    out,
+		cal:    cfg.ZmptCal(),
+		winLen: winLen,
+		raw:    make([]float64, 0, winLen),
+		tsec:   make([]float64, 0, winLen),
 	}
 }
 
-// openSPI は SPI ポートを開いて接続を確立する。接続失敗時はポートを閉じてから返す。
-//
-//nolint:ireturn // periph API が spi.Conn / spi.PortCloser インターフェースを返すため不可避
-func (z *ZmptSampler) openSPI() (spi.Conn, spi.PortCloser, error) {
-	p, err := spireg.Open(z.cfg.SPIPort)
-	if err != nil {
-		return nil, nil, fmt.Errorf("spi open: %w", err)
-	}
-
-	conn, err := p.Connect(physic.Frequency(z.cfg.SPIHz)*physic.Hertz, spi.Mode0, spiBitsPerWord)
-	if err != nil {
-		z.closePort(p)
-
-		return nil, nil, fmt.Errorf("spi connect: %w", err)
-	}
-
-	return conn, p, nil
+// reset は貯めかけの窓を捨て、次の窓の起点時刻を start にする。
+// start は次に add するサンプルの 1 周期前（実測レートを正しく出すため）。
+func (z *ZmptAnalyzer) reset(start time.Time) {
+	z.raw = z.raw[:0]
+	z.tsec = z.tsec[:0]
+	z.winStart = start
 }
 
-// closePort は SPI ポートを閉じ、失敗時はログに残す。
-func (*ZmptSampler) closePort(port spi.PortCloser) {
-	if err := port.Close(); err != nil {
-		log.Printf("zmpt: spi close: %v", err)
+// countOverrun は取りこぼし（SPI の遅延・失敗、arecord の再起動）を 1 回計上する。
+func (z *ZmptAnalyzer) countOverrun() {
+	z.overruns++
+}
+
+// add はサンプル 1 個（値と取得時刻）を窓に加え、窓が埋まったら解析して次の窓を始める。
+func (z *ZmptAnalyzer) add(v float64, ts time.Time) {
+	z.raw = append(z.raw, v)
+	z.tsec = append(z.tsec, ts.Sub(z.winStart).Seconds())
+
+	if len(z.raw) >= z.winLen {
+		z.process(ts)
+		z.reset(ts)
 	}
 }
 
-// pace はデッドラインまで待機する簡易ペーサ。大きく遅延した場合は overrun を計上し、
-// 基準時刻を現在時刻に再設定して返す（コアを焼かないため）。
-func (z *ZmptSampler) pace(next time.Time, period time.Duration) time.Time {
-	next = next.Add(period)
+func (z *ZmptAnalyzer) process(now time.Time) {
+	s := removeDC(z.raw)
+	rmsUnits := rmsValue(s)
+	peakUnits := maxAbs(s)
 
-	d := time.Until(next)
-	if d > 0 {
-		time.Sleep(d)
-	} else if -d > period {
-		z.overruns++
-
-		return time.Now()
-	}
-
-	return next
-}
-
-func (z *ZmptSampler) process(raw, tsec []float64, now, winStart time.Time) {
-	s := removeDC(raw)
-	rmsCounts := rmsValue(s)
-	peakCounts := maxAbs(s)
-
-	voltage := rmsCounts * z.cfg.ZmptCalVoltsPerCount
+	voltage := rmsUnits * z.cal
 
 	crest := 0.0
-	if rmsCounts > 0 {
-		crest = peakCounts / rmsCounts
+	if rmsUnits > 0 {
+		crest = peakUnits / rmsUnits
 	}
 
-	freq := zeroCrossFreq(s, tsec)
+	freq := zeroCrossFreq(s, z.tsec)
 	dev := freqDeviation(freq)
 
-	if z.cfg.ZmptCalVoltsPerCount > 0 {
+	if z.cal > 0 {
 		z.updateSagSwell(voltage)
 	}
 
-	achieved := float64(len(raw)) / now.Sub(winStart).Seconds()
+	achieved := float64(len(z.raw)) / now.Sub(z.winStart).Seconds()
 
 	snap := &ZmptSnapshot{
 		VoltageRMS:    voltage,
@@ -184,8 +101,10 @@ func (z *ZmptSampler) process(raw, tsec []float64, now, winStart time.Time) {
 		SwellTotal:    z.swellTotal,
 		SampleRate:    achieved,
 		Overruns:      z.overruns,
-		LastSample:    float64(now.UnixNano()) / 1e9,
-		Valid:         true,
+		// I2S のサンプル時刻はサンプル番号から決めた値で、NTP の補正や発振器の偏差で壁時計から
+		// ずれていく。停止検知（time() - last_sample）に使う値なので、ここだけは壁時計にする。
+		LastSample: float64(time.Now().UnixNano()) / 1e9,
+		Valid:      true,
 	}
 	z.out.Store(snap)
 }
@@ -206,7 +125,7 @@ func freqDeviation(freq float64) float64 {
 }
 
 // updateSagSwell は電圧しきい値とヒステリシスでサグ/スウェルのエッジを検出し計数する。
-func (z *ZmptSampler) updateSagSwell(voltage float64) {
+func (z *ZmptAnalyzer) updateSagSwell(voltage float64) {
 	hyst := z.cfg.EventHystV
 
 	if !z.inSag && voltage < z.cfg.SagVolts {

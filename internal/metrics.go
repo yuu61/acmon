@@ -97,17 +97,35 @@ var (
 		nil,
 	)
 	dCPUTemp = prometheus.NewDesc("acmon_cpu_temp_celsius", "SoC temperature [C]", nil, nil)
+
+	dSupply = prometheus.NewDesc(
+		"acmon_supply_voltage_volts",
+		"Pi 5V supply voltage, mean of the last ~1s (HAT: LDO input after the ferrite bead) [V]",
+		nil,
+		nil,
+	)
+	dSupplyLow = prometheus.NewDesc(
+		"acmon_supply_undervoltage_events_total",
+		"Times the 5V supply fell below -supply-min-volts",
+		nil,
+		nil,
+	)
 )
 
-// Collector は2系統のスナップショットを emit する。
+// Collector は2系統と 5V 監視のスナップショットを emit する。
 type Collector struct {
 	zmpt      *atomic.Pointer[ZmptSnapshot]
 	soundcard *atomic.Pointer[SoundcardSnapshot]
+	supply    *atomic.Pointer[SupplySnapshot]
 }
 
-// NewCollector は2系統のスナップショットポインタを束ねた Collector を返す。
-func NewCollector(z *atomic.Pointer[ZmptSnapshot], s *atomic.Pointer[SoundcardSnapshot]) *Collector {
-	return &Collector{zmpt: z, soundcard: s}
+// NewCollector は2系統と 5V 監視のスナップショットポインタを束ねた Collector を返す。
+func NewCollector(
+	z *atomic.Pointer[ZmptSnapshot],
+	s *atomic.Pointer[SoundcardSnapshot],
+	sup *atomic.Pointer[SupplySnapshot],
+) *Collector {
+	return &Collector{zmpt: z, soundcard: s, supply: sup}
 }
 
 // Describe は公開する全メトリクスのディスクリプタを送出する（prometheus.Collector 実装）。
@@ -141,6 +159,10 @@ func (*Collector) Describe(ch chan<- *prometheus.Desc) {
 	ch <- dOverruns
 
 	ch <- dCPUTemp
+
+	ch <- dSupply
+
+	ch <- dSupplyLow
 }
 
 func gauge(ch chan<- prometheus.Metric, d *prometheus.Desc, v float64, labels ...string) {
@@ -151,10 +173,11 @@ func counter(ch chan<- prometheus.Metric, d *prometheus.Desc, v float64, labels 
 	ch <- prometheus.MustNewConstMetric(d, prometheus.CounterValue, v, labels...)
 }
 
-// Collect は両系統の最新スナップショットと SoC 温度を送出する（prometheus.Collector 実装）。
+// Collect は両系統と 5V 監視の最新スナップショットと SoC 温度を送出する（prometheus.Collector 実装）。
 func (c *Collector) Collect(ch chan<- prometheus.Metric) {
 	c.collectZMPT(ch)
 	c.collectSoundcard(ch)
+	c.collectSupply(ch)
 
 	if t, ok := readCPUTemp(); ok {
 		gauge(ch, dCPUTemp, t)
@@ -212,6 +235,26 @@ func (c *Collector) collectSoundcard(ch chan<- prometheus.Metric) {
 
 	counter(ch, dTransient, float64(s.TransientTotal), src)
 	counter(ch, dOverruns, float64(s.Overruns), src)
+	gauge(ch, dLastSample, s.LastSample, src)
+}
+
+func (c *Collector) collectSupply(ch chan<- prometheus.Metric) {
+	if c.supply == nil {
+		return
+	}
+
+	s := c.supply.Load()
+	if s == nil {
+		return
+	}
+
+	const src = "supply"
+
+	if s.Valid {
+		gauge(ch, dSupply, s.Volts)
+	}
+
+	counter(ch, dSupplyLow, float64(s.UndervoltageTotal))
 	gauge(ch, dLastSample, s.LastSample, src)
 }
 

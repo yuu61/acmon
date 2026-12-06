@@ -1,65 +1,11 @@
 package acmon
 
 import (
+	"math"
+	"sync/atomic"
 	"testing"
-
-	"periph.io/x/conn/v3"
-	"periph.io/x/conn/v3/spi"
+	"time"
 )
-
-// fakeSPIConn は spi.Conn を満たすスタブ。最後の送信バイト列を記録し、
-// 固定の受信バイト列を返す。MCP3208 のプロトコル（ビット組立・結果デコード）検証用。
-type fakeSPIConn struct {
-	lastW []byte
-	resp  []byte
-}
-
-func (f *fakeSPIConn) Tx(w, r []byte) error {
-	f.lastW = append([]byte(nil), w...)
-	copy(r, f.resp)
-
-	return nil
-}
-
-func (*fakeSPIConn) Duplex() conn.Duplex { return conn.Full }
-
-func (*fakeSPIConn) String() string { return "fakeSPIConn" }
-
-func (*fakeSPIConn) TxPackets(_ []spi.Packet) error { return nil }
-
-// TestReadMCP3208 は単極性 3 バイト転送のコマンド組立とデコードを検証する。
-// tx[0]=0x06|(ch>>2), tx[1]=(ch&3)<<6, 結果=((rx[1]&0x0F)<<8)|rx[2].
-func TestReadMCP3208(t *testing.T) {
-	t.Parallel()
-
-	cases := []struct {
-		ch               int
-		wantTx0, wantTx1 byte
-	}{
-		{0, 0x06, 0x00},
-		{3, 0x06, 0xC0}, // ch3: 下位2bitを tx1 の上位へ
-		{5, 0x07, 0x40}, // ch5: 最上位bitが tx0 側へ繰り上がる
-		{7, 0x07, 0xC0},
-	}
-
-	for _, tc := range cases {
-		// rx[1]=0xFA の上位ニブルはマスクで捨て、0x0ABC=2748 を得る。
-		f := &fakeSPIConn{resp: []byte{0x00, 0xFA, 0xBC}}
-
-		val, err := readMCP3208(f, tc.ch, make([]byte, 3), make([]byte, 3))
-		if err != nil {
-			t.Fatalf("ch %d: %v", tc.ch, err)
-		}
-
-		if f.lastW[0] != tc.wantTx0 || f.lastW[1] != tc.wantTx1 || f.lastW[2] != 0x00 {
-			t.Errorf("ch %d: tx=% x, want [%x %x 00]", tc.ch, f.lastW, tc.wantTx0, tc.wantTx1)
-		}
-
-		if val != 0x0ABC {
-			t.Errorf("ch %d: val=%d, want 2748", tc.ch, val)
-		}
-	}
-}
 
 func TestFreqDeviation(t *testing.T) {
 	t.Parallel()
@@ -86,7 +32,7 @@ func TestFreqDeviation(t *testing.T) {
 func TestUpdateSagSwell(t *testing.T) {
 	t.Parallel()
 
-	z := &ZmptSampler{cfg: &Config{SagVolts: 95, SwellVolts: 107, EventHystV: 1.0}}
+	z := &ZmptAnalyzer{cfg: &Config{SagVolts: 95, SwellVolts: 107, EventHystV: 1.0}}
 
 	z.updateSagSwell(100) // 正常
 
@@ -123,5 +69,93 @@ func TestUpdateSagSwell(t *testing.T) {
 
 	if z.swellTotal != 1 {
 		t.Errorf("swell: got %d, want 1", z.swellTotal)
+	}
+}
+
+// TestZmptAnalyzerI2S は I2S（48kHz、正規化サンプル）の入力を合成正弦波で窓に流し、
+// 校正係数の掛け方・周波数・実測レート・クレストファクタ・サグ判定を検証する。
+func TestZmptAnalyzerI2S(t *testing.T) {
+	t.Parallel()
+
+	const (
+		rate = 48000.0
+		amp  = 0.76 // フルスケール比（100V 相当）
+		fund = 60.0
+		cal  = 90.0 * math.Sqrt2 / amp // RMS 1 単位 → 90V になる係数（サグ域）
+	)
+
+	cfg := &Config{
+		ZmptSource: ZmptSourceI2S,
+		AudioRate:  rate,
+		ZmptWindow: 200 * time.Millisecond,
+		ZmptI2SCal: cal,
+		SagVolts:   95,
+		SwellVolts: 107,
+		EventHystV: 1,
+	}
+
+	var out atomic.Pointer[ZmptSnapshot]
+
+	z := NewZmptAnalyzer(cfg, &out)
+	if z.winLen != 9600 {
+		t.Fatalf("winLen = %d, want 9600 (200ms × 48kHz)", z.winLen)
+	}
+
+	t0 := time.Unix(1_700_000_000, 0)
+	period := time.Duration(math.Round(float64(time.Second) / rate))
+	z.reset(t0.Add(-period))
+
+	wave := sine(z.winLen, fund, rate)
+	for i, v := range wave {
+		z.add(1.0+amp*v, t0.Add(time.Duration(float64(i)/rate*float64(time.Second)))) // DC は除去される
+	}
+
+	snap := out.Load()
+	if snap == nil || !snap.Valid {
+		t.Fatal("snapshot not stored after one window")
+	}
+
+	approx(t, "VoltageRMS", snap.VoltageRMS, 90, 0.01)
+	approx(t, "FrequencyHz", snap.FrequencyHz, fund, 0.001)
+	approx(t, "SampleRate", snap.SampleRate, rate, 0.01)
+	approx(t, "CrestFactor", snap.CrestFactor, math.Sqrt2, 0.001)
+
+	if snap.SagTotal != 1 || snap.SwellTotal != 0 {
+		t.Errorf("sag=%d swell=%d, want 1/0", snap.SagTotal, snap.SwellTotal)
+	}
+
+	if len(z.raw) != 0 {
+		t.Errorf("window not restarted: %d samples left", len(z.raw))
+	}
+
+	// サンプルの時刻（t0 = 2023 年）ではなく、処理した時点の壁時計になること
+	if age := float64(time.Now().UnixNano())/1e9 - snap.LastSample; age < 0 || age > 5 {
+		t.Errorf("LastSample is %.0fs from now, want wall clock", age)
+	}
+}
+
+// TestZmptAnalyzerUncalibrated は校正係数が未設定（0）のとき電圧 0・サグ判定なしになることを検証する。
+func TestZmptAnalyzerUncalibrated(t *testing.T) {
+	t.Parallel()
+
+	cfg := &Config{ZmptSource: ZmptSourceSPI, ZmptRate: 8000, ZmptWindow: 200 * time.Millisecond, SagVolts: 95}
+
+	var out atomic.Pointer[ZmptSnapshot]
+
+	z := NewZmptAnalyzer(cfg, &out)
+	t0 := time.Unix(1_700_000_000, 0)
+	z.reset(t0)
+
+	for i, v := range sine(z.winLen, 60, 8000) {
+		z.add(2048+1000*v, t0.Add(time.Duration(i+1)*time.Second/8000))
+	}
+
+	snap := out.Load()
+	if snap == nil {
+		t.Fatal("snapshot not stored")
+	}
+
+	if snap.VoltageRMS != 0 || snap.SagTotal != 0 {
+		t.Errorf("uncalibrated: V=%v sag=%d, want 0/0", snap.VoltageRMS, snap.SagTotal)
 	}
 }

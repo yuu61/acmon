@@ -22,6 +22,7 @@ var harmonicOrders = []int{3, 5, 7, 9, 11, 13, 15}
 // PCM フォーマットおよびスペクトル解析の領域定数。
 const (
 	formatS16      = "S16_LE"     // 16bit リトルエンディアン PCM
+	formatS32      = "S32_LE"     // 32bit リトルエンディアン PCM（24bit を上位詰め）
 	minHistBlocks  = 8            // フリッカ評価に必要な最小ブロック数
 	fundLowHz      = 45.0         // 基本波探索帯の下限[Hz]（50Hz/60Hz 両系統を覆う）
 	fundHighHz     = 65.0         // 基本波探索帯の上限[Hz]
@@ -33,22 +34,40 @@ const (
 
 // SoundcardSampler は arecord から生 PCM を読み、FFT で
 // THD-V / 高調波 / ノイズ床 / 簡易フリッカ / 過渡を算出する。
+// 2ch で取り込むときは L をスペクトル解析に使い、-zmpt-source i2s なら R を ZMPT 系統へ渡す。
 type SoundcardSampler struct {
 	cfg            *Config
 	out            *atomic.Pointer[SoundcardSnapshot]
+	zmpt           *ZmptAnalyzer // nil なら R ch は使わない
 	fundHist       []float64
 	transientTotal uint64
 	overruns       uint64
 	histCap        int
 }
 
+// capture は arecord の 1 回の取り込みの間だけ使う作業領域。
+type capture struct {
+	fft    *fourier.FFT
+	t0     time.Time // 取り込み開始時刻（R ch の各サンプルの時刻の起点）
+	win    []float64
+	buf    []float64 // L（スペクトル解析）
+	zbuf   []float64 // R（ZMPT 系統）
+	winSum float64
+	frames int64 // 取り込み開始からのフレーム数
+}
+
 // NewSoundcardSampler はサウンドカード・スペクトルサンプラを生成する。
-func NewSoundcardSampler(cfg *Config, out *atomic.Pointer[SoundcardSnapshot]) *SoundcardSampler {
+// zmpt が非 nil なら R ch（チャンネル 1）を ZMPT 系統として渡す。
+func NewSoundcardSampler(
+	cfg *Config,
+	out *atomic.Pointer[SoundcardSnapshot],
+	zmpt *ZmptAnalyzer,
+) *SoundcardSampler {
 	blockDur := float64(cfg.FFTSize) / float64(cfg.AudioRate)
 
 	histCap := max(int(cfg.PstWindow.Seconds()/blockDur), minHistBlocks)
 
-	return &SoundcardSampler{cfg: cfg, out: out, histCap: histCap}
+	return &SoundcardSampler{cfg: cfg, out: out, zmpt: zmpt, histCap: histCap}
 }
 
 func bytesPerSample(format string) int {
@@ -74,6 +93,18 @@ func decode(format string, b []byte) float64 {
 	return float64(v) / int32FullScale
 }
 
+// deinterleave はチャンネル交互に並んだ PCM（frame）から ch 番目のチャンネルを取り出し、
+// 正規化して dst に書く。frame は len(dst) フレーム × channels チャンネル分。
+func deinterleave(dst []float64, frame []byte, format string, channels, ch int) {
+	bps := bytesPerSample(format)
+	stride := bps * channels
+
+	for i := range dst {
+		off := i*stride + ch*bps
+		dst[i] = decode(format, frame[off:off+bps])
+	}
+}
+
 // Run は arecord キャプチャを繰り返し、失敗時は 1 秒待って再起動する。ctx のキャンセルで終了する。
 func (s *SoundcardSampler) Run(ctx context.Context) error {
 	for {
@@ -89,18 +120,26 @@ func (s *SoundcardSampler) Run(ctx context.Context) error {
 				return fmt.Errorf("soundcard run stopped: %w", ctx.Err())
 			}
 
-			s.overruns++
-
+			s.countRestart()
 			log.Printf("soundcard: capture error: %v (restarting in 1s)", err)
 			time.Sleep(time.Second)
 		}
 	}
 }
 
+// countRestart は arecord の再起動を取りこぼしとして数える（R ch を使うなら ZMPT 系統にも）。
+func (s *SoundcardSampler) countRestart() {
+	s.overruns++
+
+	if s.zmpt != nil {
+		s.zmpt.countOverrun()
+	}
+}
+
 func (s *SoundcardSampler) captureOnce(ctx context.Context) error {
 	cmd := exec.CommandContext(ctx, "arecord", //nolint:gosec // 引数は flag 由来のオペレータ設定で外部入力ではない
 		"-D", s.cfg.AudioDevice,
-		"-c", "1",
+		"-c", strconv.Itoa(s.cfg.AudioChannels),
 		"-r", strconv.Itoa(s.cfg.AudioRate),
 		"-f", s.cfg.AudioFormat,
 		"-t", "raw",
@@ -122,10 +161,36 @@ func (s *SoundcardSampler) captureOnce(ctx context.Context) error {
 		}
 	}()
 
-	bps := bytesPerSample(s.cfg.AudioFormat)
+	log.Printf(
+		"soundcard: started dev=%s rate=%d fmt=%s ch=%d fft=%d zmpt=%t",
+		s.cfg.AudioDevice,
+		s.cfg.AudioRate,
+		s.cfg.AudioFormat,
+		s.cfg.AudioChannels,
+		s.cfg.FFTSize,
+		s.zmpt != nil,
+	)
+
+	return s.readLoop(stdout, s.newCapture(time.Now()))
+}
+
+// readLoop は FFT 1 ブロック分ずつ PCM を読んで処理する。読めなくなったら error を返す。
+func (s *SoundcardSampler) readLoop(r io.Reader, c *capture) error {
+	frame := make([]byte, len(c.buf)*s.cfg.AudioChannels*bytesPerSample(s.cfg.AudioFormat))
+
+	for {
+		if _, err := io.ReadFull(r, frame); err != nil {
+			return fmt.Errorf("arecord read: %w", err)
+		}
+
+		s.handleBlock(c, frame)
+	}
+}
+
+// newCapture は取り込み 1 回分の作業領域を作る。R ch を使うときは ZMPT 系統の窓も始め直す
+// （arecord を再起動するとサンプルの並びが途切れるため、貯めかけの窓は捨てる）。
+func (s *SoundcardSampler) newCapture(t0 time.Time) *capture {
 	n := s.cfg.FFTSize
-	frame := make([]byte, n*bps)
-	fft := fourier.NewFFT(n)
 	win := hann(n)
 
 	var winSum float64
@@ -133,26 +198,39 @@ func (s *SoundcardSampler) captureOnce(ctx context.Context) error {
 		winSum += w
 	}
 
-	buf := make([]float64, n)
-	log.Printf(
-		"soundcard: started dev=%s rate=%d fmt=%s fft=%d",
-		s.cfg.AudioDevice,
-		s.cfg.AudioRate,
-		s.cfg.AudioFormat,
-		n,
-	)
-
-	for {
-		if _, err := io.ReadFull(stdout, frame); err != nil {
-			return fmt.Errorf("arecord read: %w", err)
-		}
-
-		for i := range n {
-			buf[i] = decode(s.cfg.AudioFormat, frame[i*bps:(i+1)*bps])
-		}
-
-		s.analyze(buf, win, winSum, fft)
+	c := &capture{fft: fourier.NewFFT(n), t0: t0, win: win, winSum: winSum, buf: make([]float64, n)}
+	if s.zmpt != nil {
+		c.zbuf = make([]float64, n)
+		s.zmpt.reset(c.frameTime(-1, float64(s.cfg.AudioRate)))
 	}
+
+	return c
+}
+
+// handleBlock は 1 ブロック（FFT サイズ分のフレーム）を L/R に分けて解析する。
+// R ch の時刻はフレーム番号とサンプルレートから決める（PCM1808 の水晶基準なので
+// Linux の時計の揺れが乗らない）。
+func (s *SoundcardSampler) handleBlock(c *capture, frame []byte) {
+	ch := s.cfg.AudioChannels
+	deinterleave(c.buf, frame, s.cfg.AudioFormat, ch, spectrumChannel)
+
+	if s.zmpt != nil {
+		rate := float64(s.cfg.AudioRate)
+		deinterleave(c.zbuf, frame, s.cfg.AudioFormat, ch, i2sZmptChannel)
+
+		for i, v := range c.zbuf {
+			s.zmpt.add(v, c.frameTime(c.frames+int64(i), rate))
+		}
+	}
+
+	c.frames += int64(len(c.buf))
+
+	s.analyze(c.buf, c.win, c.winSum, c.fft)
+}
+
+// frameTime は取り込み開始から idx 番目のフレームの時刻を返す。
+func (c *capture) frameTime(idx int64, rate float64) time.Time {
+	return c.t0.Add(time.Duration(float64(idx) / rate * float64(time.Second)))
 }
 
 func (s *SoundcardSampler) analyze(buf, win []float64, winSum float64, fft *fourier.FFT) {

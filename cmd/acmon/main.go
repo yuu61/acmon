@@ -38,35 +38,39 @@ func main() {
 // run はエクスポータ本体を起動し、シグナルによる終了まで動かす。致命的な失敗のみ error を返す。
 func run() error {
 	cfg := acmon.ParseFlags()
-
-	if cfg.EnableZMPT && cfg.ZmptCalVoltsPerCount <= 0 {
-		log.Print("WARNING: -zmpt-cal が未設定です。voltage_rms は 0 になり、サグ/スウェル判定も無効です（README の校正手順を参照）")
+	if err := cfg.Validate(); err != nil {
+		return fmt.Errorf("flags: %w", err)
 	}
 
+	warnUncalibrated(cfg)
+
 	var (
-		zmptPtr atomic.Pointer[acmon.ZmptSnapshot]
-		scPtr   atomic.Pointer[acmon.SoundcardSnapshot]
+		zmptPtr   atomic.Pointer[acmon.ZmptSnapshot]
+		scPtr     atomic.Pointer[acmon.SoundcardSnapshot]
+		supplyPtr atomic.Pointer[acmon.SupplySnapshot]
 	)
 
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
 
 	reg := prometheus.NewRegistry()
-	reg.MustRegister(acmon.NewCollector(&zmptPtr, &scPtr))
+	reg.MustRegister(acmon.NewCollector(&zmptPtr, &scPtr, &supplyPtr))
 	// 標準の process/go コレクタも付けておく。
 	reg.MustRegister(collectors.NewGoCollector())
 
-	// 致命的なバックグラウンド失敗(HTTP/ZMPT)を main へ伝える経路。
+	// 致命的なバックグラウンド失敗(HTTP/ADC)を main へ伝える経路。
 	fatal := make(chan error, 2)
 
-	if cfg.EnableZMPT {
-		if err := startZMPT(ctx, cfg, &zmptPtr, fatal); err != nil {
+	spiZmpt, i2sZmpt := newZmpt(cfg, &zmptPtr)
+
+	if spiZmpt != nil || cfg.SupplyEnabled() {
+		if err := startADC(ctx, cfg, spiZmpt, &supplyPtr, fatal); err != nil {
 			return err
 		}
 	}
 
 	if cfg.EnableSoundcard {
-		startSoundcard(ctx, cfg, &scPtr)
+		startSoundcard(ctx, cfg, &scPtr, i2sZmpt)
 	}
 
 	srv := newServer(cfg.Listen, reg)
@@ -84,23 +88,55 @@ func run() error {
 	}
 }
 
-// startZMPT は periph を初期化し、ZMPT サンプラを別ゴルーチンで起動する。
-// 想定外の停止は fatal 経路へ送り、プロセスを終了させる。
-func startZMPT(
-	ctx context.Context,
+// warnUncalibrated は ZMPT 系統の校正係数が未設定なら警告する。
+func warnUncalibrated(cfg *acmon.Config) {
+	if cfg.EnableZMPT && cfg.ZmptCal() <= 0 {
+		log.Printf(
+			"WARNING: %s が未設定です。voltage_rms は 0 になり、サグ/スウェル判定も無効です（README の校正手順を参照）",
+			cfg.ZmptCalFlag(),
+		)
+	}
+}
+
+// newZmpt は ZMPT 系統の解析器を作り、選んだ入力元のサンプラに渡す側だけを返す
+// （戻り値は SPI 用、I2S 用の順。ZMPT 系統が無効なら両方 nil）。
+func newZmpt(
 	cfg *acmon.Config,
 	out *atomic.Pointer[acmon.ZmptSnapshot],
+) (*acmon.ZmptAnalyzer, *acmon.ZmptAnalyzer) {
+	switch {
+	case cfg.ZmptOnSPI():
+		return acmon.NewZmptAnalyzer(cfg, out), nil
+	case cfg.ZmptOnI2S():
+		return nil, acmon.NewZmptAnalyzer(cfg, out)
+	default:
+		return nil, nil
+	}
+}
+
+// startADC は periph を初期化し、MCP3208 サンプラ（ZMPT 系統と 5V 監視）を別ゴルーチンで起動する。
+// zmpt が nil なら 5V 監視だけを行う。想定外の停止は fatal 経路へ送り、プロセスを終了させる。
+func startADC(
+	ctx context.Context,
+	cfg *acmon.Config,
+	zmpt *acmon.ZmptAnalyzer,
+	supplyOut *atomic.Pointer[acmon.SupplySnapshot],
 	fatal chan<- error,
 ) error {
 	if _, err := host.Init(); err != nil {
 		return fmt.Errorf("periph host init: %w", err)
 	}
 
-	z := acmon.NewZmptSampler(cfg, out)
+	var supply *acmon.SupplyMonitor
+	if cfg.SupplyEnabled() {
+		supply = acmon.NewSupplyMonitor(cfg, supplyOut)
+	}
+
+	a := acmon.NewAdcSampler(cfg, zmpt, supply)
 	go func() {
-		err := z.Run(ctx)
+		err := a.Run(ctx)
 		if err != nil && ctx.Err() == nil {
-			fatal <- fmt.Errorf("zmpt sampler stopped: %w", err)
+			fatal <- fmt.Errorf("adc sampler stopped: %w", err)
 		}
 	}()
 
@@ -108,8 +144,14 @@ func startZMPT(
 }
 
 // startSoundcard はサウンドカードサンプラを別ゴルーチンで起動する。失敗してもログのみで継続する。
-func startSoundcard(ctx context.Context, cfg *acmon.Config, out *atomic.Pointer[acmon.SoundcardSnapshot]) {
-	s := acmon.NewSoundcardSampler(cfg, out)
+// zmpt が非 nil なら R ch を ZMPT 系統として解析する。
+func startSoundcard(
+	ctx context.Context,
+	cfg *acmon.Config,
+	out *atomic.Pointer[acmon.SoundcardSnapshot],
+	zmpt *acmon.ZmptAnalyzer,
+) {
+	s := acmon.NewSoundcardSampler(cfg, out, zmpt)
 	go func() {
 		err := s.Run(ctx)
 		if err != nil && ctx.Err() == nil {

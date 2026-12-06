@@ -171,7 +171,7 @@ func TestAnalyzeWiring(t *testing.T) {
 
 	var out atomic.Pointer[SoundcardSnapshot]
 
-	s := NewSoundcardSampler(cfg, &out)
+	s := NewSoundcardSampler(cfg, &out, nil)
 	s.analyze(buf, win, winSum, fourier.NewFFT(n))
 
 	snap := out.Load()
