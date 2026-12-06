@@ -67,6 +67,10 @@ MCP3208（DIP-16 / SOIC-16 共通ピン番号）の結線:
 過大ゲインで歪む）へ。入力がフルスケールの 50〜70% に収まるよう分圧比を調整。
 `arecord -l` でデバイス名（例 `hw:1,0`）を確認。
 
+> Pi HAT 版（[hardware/](hardware/README.md)）は USB サウンドカードの代わりに基板上の
+> 音声 ADC（PCM1808、I2S）で取り込む。設定と起動フラグ（`-audio-format S32_LE` 必須）は
+> [hardware/README.md](hardware/README.md) を参照。
+
 ---
 
 ## ビルド

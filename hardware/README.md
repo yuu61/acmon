@@ -1,6 +1,6 @@
 # acmon HAT（Raspberry Pi 4 用 AC100V 電源品質モニタ基板）
 
-ZMPT101B モジュール → MCP3208 系統と、AC-AC アダプタ → USB サウンドカード系統の
+ZMPT101B モジュール → MCP3208 系統と、AC-AC アダプタ → 音声 ADC（PCM1808、I2S）系統の
 **2 次側（SELV）だけ**を載せた 65 × 56 mm の Pi HAT。**AC100V はこの基板に一切来ない**
 （ZMPT101B モジュールと AC-AC アダプタが、それぞれ絶縁 1 段を受け持つ）。
 
@@ -16,6 +16,7 @@ ZMPT101B モジュール → MCP3208 系統と、AC-AC アダプタ → USB サ�
 | `fab/acmon-hat-bom-full.csv` | 手はんだ部品・テストポイントを含む全部品表 |
 | `fab/acmon-hat-sch.pdf` | 回路図 |
 | `acmon-hat/` | KiCad 10 プロジェクト（回路図・基板・設計ルール） |
+| `acmon-hat/acmon.kicad_sym` | KiCad 標準に無いシンボル（PCM1808、Vref ピンを power_out にした REF2030）。`sym-lib-table` で登録。生成物ではなく手で保守する |
 | `tools/` | 上記をすべて生成するスクリプト（回路の正は `tools/design.py`） |
 
 ## 検証状況（正直な線引き）
@@ -23,15 +24,20 @@ ZMPT101B モジュール → MCP3208 系統と、AC-AC アダプタ → USB サ�
 **確認済み（机上・ツール上）**
 
 - 回路図のネットリストを、データシートのピン番号から手書きした期待値
-  （`tools/expected_nets.py`）と機械照合して完全一致（31 ネット、J1 未使用 24 ピン）。
+  （`tools/expected_nets.py`）と機械照合して完全一致（39 ネット、J1 未使用 21 ピン、
+  ほかに REF2030 の VBIAS が意図的に無接続）。
 - ERC 0 件。DRC 違反 0 / 未接続 0 / 回路図との差分 0（JLCPCB 2 層標準に余裕を持たせたルール:
   線幅 0.25 mm（電源 0.5 mm）、クリアランス 0.2 mm、ビア 0.6/0.3 mm、銅-基板端 0.4 mm）。
-  意図的な緩和は 1 箇所のみ: J1 ピン 9（GND）の表面サーマルのスポーク数
-  （`acmon-hat/acmon-hat.kicad_dru`、裏面ベタからも接続される THT ピン）。
+  意図的な緩和は J1・J2 の GND ピンの表面サーマルのスポーク数だけ（1 本で可。
+  `acmon-hat/acmon-hat.kicad_dru`、裏面ベタからも接続される THT ピン）。
 - J1 のピン位置は KiCad 同梱 Raspberry Pi HAT テンプレートと一致（裏面実装のピンソケット）。
-  端子台の電線口とジャックの差込口が基板左辺を向くことを 3D レンダーで確認。
-- 部品の LCSC 番号・在庫は 2026-12-06 時点で確認（MCP3208 C16939 は在庫が少なめ。
-  欠品時の代替: C626764 / C2979740）。
+  端子台の電線口が基板左辺を向くことを 3D レンダーで確認。
+- 部品の LCSC 番号・在庫は 2026-12-06 時点で確認（MCP3208 は在庫の多いテープ品 C626764。
+  欠品時の代替: C16939 = 同チューブ品 / C2979740 = BI/SL）。
+- PCM1808 の取り込み設定は Raspberry Pi 公式カーネル（rpi-6.18.y）のソースで確認した:
+  `ugreen-dabboard` overlay は「ADC 側がクロックを出す I2S 録音」を汎用ドライバ
+  （simple-audio-card + dmic-codec）で組むもの。Pi の I2S はフォーマットのビット幅から
+  フレーム長を決めるので、PCM1808 マスタ（64 BCK/フレーム固定）と合うのは S32_LE だけ。
 
 **未確認（発注・実機で確かめること）**
 
@@ -39,6 +45,10 @@ ZMPT101B モジュール → MCP3208 系統と、AC-AC アダプタ → USB サ�
 - **CPL の回転角は未検証**。下の「支払い前の必須確認」を必ず行うこと。
 - ZMPT101B モジュールのピン順はモジュールにより違う可能性がある（下記「配線」参照）。
 - AC-AC アダプタの無負荷電圧（13 Vrms 程度まで上振れし得る）は入手後に実測。
+- **PCM1808 の I2S 取り込みは実機未確認**（overlay は本来別製品用。下記「音声 ADC の設定」）。
+- PCM1808 のフルスケールは 0.6 × VCC（5V で 3.0 Vpp）なので、**音声系の振幅は Pi の 5V に比例**する。
+  THD・高調波比は影響を受けないが、`flicker_pst` / `transient` など振幅の変動を見る値には
+  5V の変動（負荷変化による USB-C ケーブルの電圧降下など）がそのまま乗る。
 
 ## JLCPCB への発注手順
 
@@ -46,16 +56,16 @@ ZMPT101B モジュール → MCP3208 系統と、AC-AC アダプタ → USB サ�
    基板サイズは自動認識（65 × 56 mm）。
 2. **PCB Assembly** を有効化し、実装面 **Top**。
 3. BOM に `fab/acmon-hat-bom-jlc.csv`、CPL に `fab/acmon-hat-cpl-jlc.csv` を指定。
-   16 品目・36 点が JLC 実装になる。MCP3208 / REF3030 / MCP6002 / PJ-320D / 1206 の 1.8k などは
-   Extended 部品なので、種類ごとの追加料金がかかる。
+   18 品目・48 点が JLC 実装になる。MCP3208 / REF2030 / PCM1808 / 12.288 MHz 発振器の 4 品目は
+   Extended 部品なので、種類ごとの追加料金がかかる（MCP6002 は Preferred、他は Basic）。
 4. 部品照合画面で全品目が LCSC 番号どおりに割り当たったことを確認。
 5. 配置プレビューで **支払い前の必須確認**（次節）を行い、ずれていれば画面上で回転・移動して直す。
    不安なら発注オプションの部品配置確認（JLC のエンジニアが配置画像を送ってくる）を付ける。
 
 ### 支払い前の必須確認（配置プレビュー）
 
-CPL の回転角は KiCad の値に、一般的な補正（SOIC +270°、SOT-23 +180°。出典
-[Fabrication-Toolkit の transformations.csv](https://github.com/bennymeg/Fabrication-Toolkit/blob/main/plugins/transformations.csv)）
+CPL の回転角は KiCad の値に、一般的な補正（SOIC・TSSOP +270°、SOT-23 +180°。出典
+[Fabrication-Toolkit の transformations.csv](https://github.com/bennymeg/Fabrication-Toolkit/blob/master/plugins/transformations.csv)）
 を足したもの。補正値は資料によって食い違う（例: kicad-jlcpcb-tools の例示では SOT-23 が -90°）ため、
 **プレビューでの目視が最終判断**。基板を部品面から見て（J1 の 40 ピンが上辺）次を確認する。
 
@@ -63,10 +73,11 @@ CPL の回転角は KiCad の値に、一般的な補正（SOIC +270°、SOT-23 
 |---|---|
 | U1 MCP3208（SOIC-16、横長） | ピン 1 マークが **左下**。ピン 1〜8 が下列、9〜16 が上列（上列が J1 側） |
 | U3 MCP6002（SOIC-8、縦長） | ピン 1 マークが **左上**。ピン 1〜4 が左列 |
-| U2 REF3030（SOT-23） | ピン 1・2 が **左側**、単独のピン 3 が右側（ピン 1 は左上） |
+| U2 REF2030（SOT-23-5） | 3 本足（ピン 1〜3）が **左側**、2 本足（ピン 4・5）が右側（ピン 1 は左上） |
+| U4 PCM1808（TSSOP-14、縦長） | ピン 1 マークが **右下**。ピン 1〜7 が右列（下から上）、8〜14 が左列（上から下） |
+| Y1 12.288 MHz 発振器（2.5 × 2.0 mm） | ピン 1（ST）が **右上**、ピン 3（OUT）が左下で U4 側。補正の出典なし |
 | D1〜D3（SOD-123） | カソード帯が **左側** |
 | D4〜D6（SOD-123） | カソード帯が **右側** |
-| J4 PJ-320D-4A | 差込口が **基板左辺**（外向き）、本体がパッドに重なる。座標はパッド群の中心で渡している |
 
 ## 手はんだ部品（JLC 実装外）
 
@@ -79,15 +90,17 @@ CPL の回転角は KiCad の値に、一般的な補正（SOIC +270°、SOT-23 
 | — | M2.5 スペーサ 11 mm 前後 × 4 + ねじ | ピンソケットの実高さに合わせる |
 
 外付けの機器: ZMPT101B モジュール、4P メス-メス ジャンパケーブル、AC-AC アダプタ（**AC 出力** 9VAC。
-DC プラグを切るか DC ジャック変換で 2 線にして J3 へ）、USB サウンドカード（UCA222 等）と
-3.5 mm ステレオ → RCA ケーブル（J4 は T と R に同じ信号を出す）。
+DC プラグを切るか DC ジャック変換で 2 線にして J3 へ）。USB サウンドカードは使わない
+（音声系は基板上の PCM1808 で取り込む）。
 
 ### 機構上の注意
 
 - テンプレートにあった DSI（ディスプレイ）・CSI（カメラ）フレキの切り欠きは廃止した。J3 が DSI 用
   切り欠きの位置にあるため、**このHATを付けると DSI/CSI フレキは通せない**。
 - 裏面に突き出す THT のリードは短く切る。Pi 側の SoC にヒートシンクを付けている場合は高さを確認。
-- ID EEPROM は載せていない（HAT 自動認識は不要な用途のため）。SPI は `dtparam=spi=on` で有効化する。
+- ID EEPROM は載せていない（HAT 自動認識は不要な用途のため）。SPI と I2S は `config.txt` で
+  有効化する（下記「音声 ADC の設定」）。
+- 40 ピンの GPIO18/19/20（12・35・38 番）を I2S に使うので、I2S を使う他の HAT・DAC とは併用できない。
 
 ## 配線と初回立ち上げ
 
@@ -99,6 +112,34 @@ J2 のピン順は **1 = VCC(5V)、2 = OUT、3 = GND、4 = GND**（基板のシ�
 （搭載の LM358 は 3.3V では入力範囲・出力振幅が足りない）。モジュール出力（2.5V 中心）は基板上で
 AC 結合し、VMID = 1.5V に再バイアスして MCP6002 で ×1.5 してから ADC CH0 に入る。
 
+### 音声 ADC の設定（PCM1808 / I2S）
+
+PCM1808 は I2S のクロックを出す側（MD1 = MD0 = H でマスタ 256 fs、12.288 MHz → fs = 48 kHz、
+24 bit を 64 BCK/フレームで送る、FMT = L で I2S）。Pi はクロックを受ける側で、
+PCM1808 の BCK → GPIO18（12 番）、LRCK → GPIO19（35 番）、DOUT → GPIO20（38 番）。
+
+```ini
+# /boot/firmware/config.txt
+dtparam=spi=on
+dtoverlay=ugreen-dabboard,card-name=acmon
+```
+
+再起動後、`arecord -l` に `acmon` が出ることを確認。acmon は次のフラグで起動する
+（Go のコード変更は不要）。
+
+```sh
+-audio-device plughw:CARD=acmon -audio-format S32_LE -audio-rate 48000
+```
+
+- **`-audio-format S32_LE` 必須**。Pi の I2S はビット幅からフレーム長を決めるので、S16_LE / S24_LE
+  では PCM1808 の 64 BCK/フレームと合わず、R ch の位置がずれる。
+- `plughw` を使う。Pi の I2S は 2 ch 固定で、acmon は 1 ch で取り込むため変換が要る。基板上で
+  VINL と VINR を束ねているので、2 ch → 1 ch の変換が平均でも片側でも同じ値になる。
+- サンプルレートは発振器で 48 kHz に決まり、Pi 側はそれを確かめない。`-audio-rate` を 48000 以外に
+  するとエラーにならずに周波数軸がずれる（acmon の既定値は 48000）。
+- `ugreen-dabboard` は本来 DAB 受信ボード用の overlay だが、中身は「ADC 側がクロックを出す
+  I2S 録音」の汎用設定（simple-audio-card + dmic-codec、16/24/32 bit・任意のレート）。
+
 ### 立ち上げ手順
 
 1. ZMPT・AC-AC を繋がずに HAT を Pi に挿して起動。TP1 = **3.000 V**（VREF）、
@@ -107,11 +148,11 @@ AC 結合し、VMID = 1.5V に再バイアスして MCP6002 で ×1.5 してか�
 3. **ZMPT のゲイン合わせ**: 系統 100 Vrms のとき、TP3（モジュール出力）が **0.50 Vrms**（AC レンジ）、
    または TP4（ADC CH0）が **0.75 Vrms** になるようモジュールの半固定抵抗を回す。
    ADC 上限まで約 +41% の余裕（スウェル 107 V でもクリップしない）。
-4. 音声系: TP5 が 9VAC 公称で約 0.47 Vrms（無負荷 13 Vrms で約 0.68 Vrms、さらに系統 +15% でも約 0.79 Vrms）。
+4. 音声系: TP5 が 9VAC 公称で約 0.43 Vrms（無負荷 13 Vrms で約 0.62 Vrms、さらに系統 +15% でも約 0.71 Vrms
+   = 1.0 Vpk）。PCM1808 のフルスケールは 5V 給電で 3.0 Vpp（1.06 Vrms）。
 5. ソフト側の校正はリポジトリ直下 README の「校正」（`-zmpt-cal`）の手順で行う。
    CH1 は VMID の監視用（バイアス異常の診断に使える）。
-6. サウンドカード系統は **`-audio-format S16_LE`** で起動する（UCA222 は 16bit 機。既定の S32_LE だと
-   フォーマット不一致で取り込みが再起動を繰り返す）。
+6. 音声系は上記「音声 ADC の設定」のフラグで起動する（`-audio-format S32_LE`）。
 
 ## 再生成
 
@@ -131,7 +172,7 @@ python tools/build.py --no-route # 配線済み基板のまま検査と発注フ
   `tools/kcli.py` が `KICAD_DOCUMENTS_HOME` を `build/kicad_docs` に向けて回避している。
 
 自動配線の結果は実行環境によって変わり得る。再配線したら DRC だけでなく配線の目視確認もやり直すこと。
-現在の `fab/` は 2026-12-06 の一括実行（配線 317 本・ビア 217 個、うち GND スティッチ 190 個）の出力。
+現在の `fab/` は 2026-12-06 の一括実行（配線 402 本・ビア 169 個、うち GND スティッチ 145 個）の出力。
 
 回路を変えるときは `tools/design.py`（部品・接続）と `tools/expected_nets.py`（データシートから起こした
 期待ネット）を両方直し、配置は `tools/pcb_layout.py` で調整する。
