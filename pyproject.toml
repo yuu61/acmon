@@ -1,0 +1,22 @@
+[tool.ruff]
+# hardware/tools の一部（gen_pcb.py / route.py）は KiCad 10 同梱の Python 3.11 で動くため
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["ALL"]
+ignore = [
+    # 互いに両立しない対の片方（D211 / D212 を採用）
+    "D203",
+    "D213",
+    # ruff format と衝突する（ruff 公式が併用非推奨としている）
+    "COM812",
+    # 文末を英語の句読点（. ! ?）に限るルール。docstring は日本語で「。」で終わる
+    "D400",
+    "D415",
+    # tools/ はすべて結果を標準出力に出す CLI スクリプト
+    "T201",
+    # リポジトリに著作権表記・ライセンスの取り決めが無い（入れるなら権利者名を決めて有効化）
+    "CPY001",
+]
+# 日本語の文章で使う全角括弧と乗算記号は紛らわしい文字として扱わない
+allowed-confusables = ["（", "）", "×"]
