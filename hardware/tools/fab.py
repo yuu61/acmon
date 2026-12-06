@@ -9,7 +9,11 @@
   acmon-hat-cpl-jlc.csv  JLC 実装部品の座標（Designator, Mid X, Mid Y, Layer, Rotation）
   acmon-hat-bom-full.csv 手はんだ・外付け品を含む全部品表
   acmon-hat-sch.pdf      回路図
-  acmon-hat-3d.png       3D 外観
+  acmon-hat-3d.png       3D 外観（斜め）
+  acmon-hat-3d-top.png   3D 外観（真上。JLC の配置プレビューと見比べる用）
+  acmon-hat-3d-bottom.png 3D 外観（裏面。J1 ソケットと裏面の配線）
+  acmon-hat-layout-top.svg    表面の配線図（銅箔・シルク・レジスト開口）
+  acmon-hat-layout-bottom.svg 裏面の配線図（裏から見た向きなので左右反転）
 CPL の回転角は KiCad の値に ROTATION_OFFSETS の補正を足したもの。補正は資料間で
 食い違うため、JLC の発注画面のプレビューでピン 1 位置を確認すること
 （確認表は hardware/README.md）。
@@ -74,6 +78,24 @@ RENDER_ARGS = [
     "-50,0,30",
     "--perspective",
 ]
+# 真上・裏面の 3D は正射影（寸法どおり）で、基板の縦横比（65 × 56）に合わせた画像サイズ
+FLAT_RENDER_ARGS = ["-w", "1600", "-h", "1380", "--background", "opaque"]
+FLAT_RENDER_ARGS += ["--quality", "high"]
+RENDERS = {
+    "3d": RENDER_ARGS,
+    "3d-top": [*FLAT_RENDER_ARGS, "--side", "top"],
+    "3d-bottom": [*FLAT_RENDER_ARGS, "--side", "bottom"],
+}
+# 2D の配線図。配色は KiCad の個人設定に左右されないよう組み込みの既定テーマに固定する
+PLOT_ARGS = ["--mode-single", "--page-size-mode", "2", "--exclude-drawing-sheet"]
+PLOT_ARGS += ["--check-zones", "--theme", "_builtin_default"]
+PLOTS = {
+    "layout-top": ["--layers", "F.Cu,F.Silkscreen,F.Mask,Edge.Cuts"],
+    "layout-bottom": ["--mirror", "--layers", "B.Cu,B.Silkscreen,B.Mask,Edge.Cuts"],
+}
+# kicad-cli は SVG の <title> にファイル名と作成日時を入れる。再生成のたびに差分が
+# 出ないよう固定の題に置き換える
+SVG_TITLE = re.compile(rb"<title>SVG Image created as [^<]*</title>")
 
 
 def _write_csv(path: Path, header: list[str], rows: list[list[str]]) -> None:
@@ -96,6 +118,22 @@ def gerbers() -> Path:
         for f in sorted(gdir.iterdir()):
             zf.write(f, f.name)
     return z
+
+
+def images() -> list[Path]:
+    """3D 外観（斜め・真上・裏面）と 2D 配線図（表・裏）を書き出す。"""
+    out = []
+    for name, args in RENDERS.items():
+        path = FAB / f"{NAME}-{name}.png"
+        kcli.run("pcb", "render", "-o", str(path), *args, str(PCB))
+        out.append(path)
+    for name, args in PLOTS.items():
+        path = FAB / f"{NAME}-{name}.svg"
+        kcli.run("pcb", "export", "svg", *PLOT_ARGS, *args, "-o", str(path), str(PCB))
+        title = f"<title>{NAME} {name}</title>".encode()
+        path.write_bytes(SVG_TITLE.sub(title, path.read_bytes(), count=1))
+        out.append(path)
+    return out
 
 
 def bom_jlc(comps: list[netlist.Component]) -> None:
@@ -177,12 +215,12 @@ def main() -> int:
     bom_full(comps)
     sch_pdf = FAB / f"{NAME}-sch.pdf"
     kcli.run("sch", "export", "pdf", "-o", str(sch_pdf), str(netlist.SCH))
-    render = FAB / f"{NAME}-3d.png"
-    kcli.run("pcb", "render", "-o", str(render), *RENDER_ARGS, str(PCB))
+    pics = images()
     with zipfile.ZipFile(z) as zf:
         names = zf.namelist()
     print(f"{z.name}: {len(names)} files: {', '.join(names)}")
     print(f"JLC 実装 {n} 点の BOM/CPL を出力 -> {FAB}")
+    print(f"画像 {len(pics)} 枚: {', '.join(p.name for p in pics)}")
     return 0
 
 
