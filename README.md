@@ -107,8 +107,11 @@ sudo apt-get install -y alsa-utils
   -spi-port /dev/spidev0.0 -adc-channel 0 \
   -zmpt-rate 8000 -zmpt-cal 0.0732 \
   -sag-volts 95 -swell-volts 107 \
-  -audio-device hw:1,0 -audio-rate 48000 -audio-format S32_LE -fft-size 8192
+  -audio-device hw:1,0 -audio-rate 48000 -audio-format S16_LE -fft-size 8192
 ```
+
+`-audio-format` はサウンドカードが対応する形式に合わせる。UCA222 など 16bit 機は **S16_LE 必須**
+（既定値 S32_LE のままだとフォーマット不一致で取り込みが再起動を繰り返す）。
 
 主なフラグ（`-h` で全件）:
 
@@ -139,7 +142,7 @@ Description=acmon power quality exporter
 After=network.target sound.target
 
 [Service]
-ExecStart=/usr/local/bin/acmon -zmpt-cal 0.0732 -audio-device hw:1,0
+ExecStart=/usr/local/bin/acmon -zmpt-cal 0.0732 -audio-device hw:1,0 -audio-format S16_LE
 Restart=always
 RestartSec=2
 # SPI/audio アクセスのためグループを付与
