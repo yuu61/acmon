@@ -18,6 +18,8 @@ Prometheus は直接 scrape、Zabbix は HTTP agent + Prometheus preprocessing �
 Pi HAT 版では、ZMPT 系統を MCP3208 の代わりに音声 ADC（PCM1808）の R ch から取り込むこともできる
 （`-zmpt-source i2s`、下記「ZMPT を I2S で取り込む」）。どちらで取り込んでも `source="zmpt"` で出す。
 また MCP3208 の空きチャンネルで **Pi の 5V** を監視できる（`-supply-channel 7`）。
+HAT 版は測定 HAT と電源基板の 2 枚を Pi に重ねる構成で、電源基板が AC100V から Pi の 5V も作る
+（[hardware/README.md](hardware/README.md)）。
 
 ---
 
@@ -28,6 +30,8 @@ Pi HAT 版では、ZMPT 系統を MCP3208 の代わりに音声 ADC（PCM1808）
   各系統の絶縁を独立させる（トランス2個構成が最も素直で安全マージンも高い）。
 - 西日本（神戸）は **60Hz**。本exporterは検出周波数が 55Hz 未満なら自動で 50Hz 基準に切替。
 - 通電状態での配線・調整は行わない。
+- HAT 版の **電源基板は AC100V の充電部が基板上に露出する**。筐体・固定・初回通電の手順は
+  [hardware/README.md](hardware/README.md) の「安全」を必ず読むこと。
 
 ---
 
@@ -35,13 +39,15 @@ Pi HAT 版では、ZMPT 系統を MCP3208 の代わりに音声 ADC（PCM1808）
 
 ### ZMPT101B → MCP3208
 
-基板化した構成（ZMPT/AC-AC 入力・再バイアス・VREF・MCP3208 を載せた Pi HAT）は
+基板化した構成（電源基板の ZMPT101B 単体 → 測定 HAT の再バイアス・増幅・VREF・MCP3208）は
 [hardware/README.md](hardware/README.md) を参照。発注ファイル・配線・初回立ち上げ手順もそこにある。
+電源基板では ZMPT101B の一次に 29.4kΩ×2 を直列にし、負担抵抗 100Ω の両端（100V RMS で 0.170V RMS）を
+HAT に送る。HAT は AC 結合して 1.5V に再バイアスし ×4.4 で ADC に入れる（ADC 入力 0.748V RMS、
+ピークは 1.5±1.06V で 0〜3V に収まり、上限まで約 +40% の余裕）。半固定抵抗は無く、`-zmpt-cal` で校正する。
 
-ZMPT モジュールは **5V 給電**（搭載 LM358 は 3.3V では振幅が足りない）。出力（2.5V 中心）を
-AC 結合して 1.5V に再バイアスし ×1.5 で ADC に入れる。モジュールの半固定抵抗で
-「100V RMS → モジュール出力 0.50V RMS → ADC 入力 0.75V RMS（1.5V 中心）」に合わせる
-（ピークは 1.5±1.06V で 0〜3V に収まり、上限まで約 +41% の余裕）。
+HAT を使わずに ZMPT101B モジュールで組む場合、モジュールは **5V 給電**（搭載 LM358 は 3.3V では振幅が
+足りない）。出力（2.5V 中心）を AC 結合して 1.5V に再バイアスし ×1.5 で ADC に入れ、モジュールの半固定抵抗で
+「100V RMS → モジュール出力 0.50V RMS → ADC 入力 0.75V RMS（1.5V 中心）」に合わせる。
 
 MCP3208（DIP-16 / SOIC-16 共通ピン番号）の結線:
 
@@ -114,8 +120,8 @@ sudo apt-get install -y alsa-utils
 
 `-zmpt-source i2s` のときは係数が別で、**`-zmpt-i2s-cal`**（RMS をフルスケール比で数えた値 1 あたりの
 系統電圧）を同じ手順で決める（手順 1 を `-zmpt-i2s-cal 1.0 -zmpt-source i2s -audio-channels 2` に読み替え）。
-HAT の設計値（100 Vrms で ADC 入力 0.75 Vrms、R16 1k と PCM1808 の入力抵抗 60k の分圧で 0.74 Vrms、
-フルスケール 2.8 Vpp）なら約 190 になる。PCM1808 のゲイン誤差（±6% 程度）や LDO の出力誤差があるので、
+HAT の設計値（100 Vrms で ADC 入力 0.748 Vrms、R16 1k と PCM1808 の入力抵抗 60k の分圧で 0.736 Vrms、
+フルスケール 2.74 Vpp）なら約 187 になる。PCM1808 のゲイン誤差（±6% 程度）や LDO の出力誤差があるので、
 設計値のまま使わず実測で決める。
 
 ### ZMPT を I2S で取り込む（HAT、任意）
@@ -125,16 +131,16 @@ HAT のはんだジャンパ JP1 を 2-3 に替えると、ZMPT 系統の信号�
 
 ```sh
 ./acmon -zmpt-source i2s -audio-channels 2 -audio-format S32_LE \
-  -audio-device plughw:CARD=acmon -zmpt-i2s-cal 190 -supply-channel 7
+  -audio-device plughw:CARD=acmon -zmpt-i2s-cal 187 -supply-channel 7
 ```
 
 | | `-zmpt-source spi`（既定） | `-zmpt-source i2s` |
 |---|---|---|
-| 電圧の基準 | REF2030（3.0 V、8 ppm/°C） | PCM1808 の電源（LDO 4.68 V）× PCM1808 のゲイン。温度による変化はデータシートに規定なし |
+| 電圧の基準 | REF2030（3.0 V、8 ppm/°C） | PCM1808 の電源（LDO 4.57 V）× PCM1808 のゲイン。温度による変化はデータシートに規定なし |
 | サンプリング | Linux のタイマで約 8 kSPS（取りこぼしあり得る） | 12.288 MHz 発振器で 48 kSPS（発振器の公差の範囲で一定）。周波数の計算もサンプル番号から決めた時刻で行う |
 | 折り返し防止 | RC（約 16 kHz）のみで、8 kSPS の折り返しは防げない | PCM1808 内蔵のデジタルフィルタ |
 | CPU 負荷 | SPI を常時読む | `arecord` の取り込みに相乗り |
-| 上限電圧（ゲイン合わせ後） | 約 141 V | 約 135 V |
+| 上限電圧 | 約 140 V | 約 132 V |
 | `sample_rate_hertz{source="zmpt"}` | 実測のレート | 常に公称値（`-audio-rate`）。取りこぼしは arecord の再起動として `buffer_overruns_total` に出る |
 
 **電圧の絶対精度は SPI（REF2030）の方が上**なので既定は `spi` のまま。I2S は周波数・波形の時間精度を
