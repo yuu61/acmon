@@ -31,10 +31,15 @@ Prometheus は直接 scrape、Zabbix は HTTP agent + Prometheus preprocessing �
 
 ### ZMPT101B → MCP3208
 
-ZMPT モジュールのゲインポットで「100V RMS → ADC入力で約 1.0V RMS、1.5V バイアス中心」
-に合わせる（ピークは 1.5±1.41V で 0〜3V に収まる）。
+基板化した構成（ZMPT/AC-AC 入力・再バイアス・VREF・MCP3208 を載せた Pi HAT）は
+[hardware/README.md](hardware/README.md) を参照。発注ファイル・配線・初回立ち上げ手順もそこにある。
 
-MCP3208（DIP-16）の結線:
+ZMPT モジュールは **5V 給電**（搭載 LM358 は 3.3V では振幅が足りない）。出力（2.5V 中心）を
+AC 結合して 1.5V に再バイアスし ×1.5 で ADC に入れる。モジュールの半固定抵抗で
+「100V RMS → モジュール出力 0.50V RMS → ADC 入力 0.75V RMS（1.5V 中心）」に合わせる
+（ピークは 1.5±1.06V で 0〜3V に収まり、上限まで約 +41% の余裕）。
+
+MCP3208（DIP-16 / SOIC-16 共通ピン番号）の結線:
 
 | MCP3208 | 接続先 |
 |---|---|
@@ -46,7 +51,8 @@ MCP3208（DIP-16）の結線:
 | Din (11) | SPI0 MOSI (GPIO10 / pin19) |
 | CS (10) | SPI0 CE0 (GPIO8 / pin24) |
 | DGND (9) | GND |
-| CH0 (1) | ZMPT 出力（バイアス済み） |
+| CH0 (1) | ZMPT 出力（再バイアス・増幅済み） |
+| CH1 (2) | VMID 監視（HAT のみ。バイアス健全性の診断用） |
 
 > **精度を律速するのは VREF の安定性**であってビット数ではない。Pi の 3.3V レールは
 > スイッチングで数十mV泳ぐので、ここに REF3030 / MCP1501 / ADR4540 等を奢ること。
