@@ -336,6 +336,10 @@
       {
         "netclass": "Power",
         "pattern": "/+4V7A"
+      },
+      {
+        "netclass": "Power",
+        "pattern": "/ZMPT_5V"
       }
     ]
   },

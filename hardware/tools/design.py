@@ -249,7 +249,7 @@ add(
         35,
         45,
         0,
-        {"1": "+5V", "2": "ZMPT_OUT", "3": "GND", "4": "GND"},
+        {"1": "ZMPT_5V", "2": "ZMPT_OUT", "3": "GND", "4": "GND"},
         mirror=True,
         mpn="1x4 ピンヘッダ 2.54mm",
         desc=(
@@ -259,8 +259,28 @@ add(
         assembly="HAND",
     ),
 )
-cap("C4", "100n", (36, 54, 0), ("+5V", "GND"))
-cap("C5", "10u", (40, 54, 0), ("+5V", "GND"), fp=FP_C0805)
+# 基板の外（ケーブル・モジュール）へ出す 5V の保護。短絡すると PTC が自己発熱で
+# 高抵抗になり、電流は約 0.1A（5V × 0.1A が PTC の消費電力 0.5W 程度で釣り合う）に
+# 絞られて、Pi の 5V が下がったままにならない。遮断するまでの間は大きな電流が流れる
+# ので、Pi の 5V の一時的な低下までは防げない。
+# モジュールの消費は数 mA（LM358 1mA 未満 + 表示 LED）で、保持 100mA に対し十分小さい
+add(
+    Part(
+        "F1",
+        "Device:Polyfuse_Small",
+        "100mA",
+        "Fuse:Fuse_0805_2012Metric",
+        41,
+        40,
+        90,
+        {"1": "+5V", "2": "ZMPT_5V"},
+        lcsc="C20975",
+        mpn="SMD0805P010TF",
+        desc="自己復帰型ヒューズ（PTC）保持 100mA / 遮断 300mA 15V 0805（J2 の 5V 用）",
+    ),
+)
+cap("C4", "100n", (36, 54, 0), ("ZMPT_5V", "GND"))
+cap("C5", "10u", (40, 54, 0), ("ZMPT_5V", "GND"), fp=FP_C0805)
 tp("TP3", (44, 45), "ZMPT_OUT")
 cap("C1", "1u", (50, 45, 90), ("ZMPT_OUT", "ZIN_AC"))  # AC結合 (100k と fc≈1.6Hz)
 res("R1", "100k", (55, 43.5, 180), ("ZIN_AC", "VMID"))  # 再バイアス
@@ -367,9 +387,9 @@ res("R8", "10k", (132, 24.5, 180), ("SPI_CE0", "+3V3"))
 add(
     Part(
         "J5",
-        "Connector_Generic:Conn_01x07",
+        "Connector_Generic:Conn_01x06",
         "ADC_EXP",
-        "Connector_PinHeader_2.54mm:PinHeader_1x07_P2.54mm_Vertical",
+        "Connector_PinHeader_2.54mm:PinHeader_1x06_P2.54mm_Vertical",
         112,
         46,
         0,
@@ -379,14 +399,21 @@ add(
             "3": "ADC_CH4",
             "4": "ADC_CH5",
             "5": "ADC_CH6",
-            "6": "ADC_CH7",
-            "7": "GND",
+            "6": "GND",
         },
-        mpn="1x7 ピンヘッダ 2.54mm",
-        desc="ADC 拡張 CH2-7（未実装）",
+        mpn="1x6 ピンヘッダ 2.54mm",
+        desc="ADC 拡張 CH2-6（未実装）",
         assembly="DNP",
     ),
 )
+# CH7: Pi の 5V 監視。LDO 入力（+5VF、フェライトビーズ後）を 1/2 に分圧して 2.5V にする
+# （測れる上限は VREF×2 = 6.0V）。+5V を ADC・VREF のまわりへ引き込まないよう、
+# 上側の R17 は LDO のそばに置き、分圧後の線（2.5V、100n で低インピーダンス）だけを
+# U1 まで引く。抵抗 ±1% の比の誤差は最大 ±1% なので、acmon の -supply-divider で
+# 校正できる
+res("R17", "10k", (128, 44.5, 0), ("+5VF", "ADC_CH7"))
+res("R18", "10k", (128, 49.5, 0), ("ADC_CH7", "GND"))
+cap("C28", "100n", (132, 49.5, 0), ("ADC_CH7", "GND"))
 
 # ==========================================================================
 # E. AC-ACアダプタ二次 → 分圧 → AC結合 → クランプ → PCM1808 → I2S（行 y=86）
@@ -425,9 +452,9 @@ tp("TP5", (54, 86), "AUDIO_OUT")
 # 10n と合わせて fc≈16kHz の前段フィルタ（データシート推奨範囲 100Ω/10nF〜1k/1nF）
 res("R13", "1k", (58, 86, 90), ("AUDIO_OUT", "AUD_FILT"))
 cap("C21", "10n", (65, 87.5, 0), ("AUD_FILT", "GND"))
-# AC 結合（入力の中心は内部で 0.5VCC≈2.34V）。L/R を束ねて同じ信号にする
-# （Pi の I2S は 2ch 固定。plughw で 1ch にしたとき平均でも片側でも同じ値になる）。
-# 入力抵抗 60k×2 並列=30k と fc≈5Hz
+# AC 結合（入力の中心は内部で 0.5VCC≈2.34V）。JP1 が既定（1-2）のとき L/R に同じ信号が
+# 入る（Pi の I2S は 2ch 固定。plughw で 1ch にしたとき平均でも片側でも同じ値になる）。
+# 入力抵抗 60k×2 並列=30k と fc≈5Hz（JP1 を 2-3 にすると VINL だけで 60k、fc≈2.7Hz）
 cap("C22", "1u", (69, 86, 90), ("AUD_FILT", "AUD_IN"))
 add(
     Part(
@@ -440,7 +467,7 @@ add(
         0,
         {
             "VINL": "AUD_IN",
-            "VINR": "AUD_IN",
+            "VINR": "AUD_INR",  # JP1 で AC-AC 系統（既定）と ZMPT 系統を切り替える
             "VREF": "AUD_VREF",
             # MD1=MD0=H: マスタ 256fs（12.288MHz → fs=48kHz, BCK=64fs）
             "MD0": "+3V3",
@@ -458,6 +485,35 @@ add(
         lcsc="C55513",
         mpn="PCM1808PWR",
         desc="24bit 96kHz ステレオ ΔΣ ADC TSSOP-14（I2S マスタで使用）",
+    ),
+)
+# ZMPT 系統を PCM1808 の R ch へ（JP1 を 2-3 にしたとき）。U3A の出力（ADC 用の R5 の
+# 手前、低インピーダンス）から取り、VINL と同じ 1k + 10n の前段フィルタと 1µ の AC 結合
+# を U4 のそばに置く（入力抵抗 60k の節点を短くする）。ADC_CH0 から取ると 60k が R5 の
+# 後ろに付いて MCP3208 側の振幅が約 1.6% 変わり、PCM1808 の入力の充放電も C3 に乗る。
+# 振幅は 100V で 0.75Vrms（ADC_CH0 と同じ）× 60k/(1k+60k) = 0.74Vrms = フルスケール
+# 2.8Vpp の約 74%、約 135V でフルスケールに達する（MCP3208 側は 141V）。
+res("R16", "1k", (58, 105, 90), ("ZAMP_OUT", "ZI2S_FILT"))
+cap("C26", "10n", (64, 106.5, 0), ("ZI2S_FILT", "GND"))
+cap("C27", "1u", (69, 105, 90), ("ZI2S_FILT", "ZI2S_IN"))
+# VINR の入力元の切替。既定は 1-2 が銅箔でつながっている（VINR = AC-AC 系統で今までと
+# 同じ L/R 同一）。2-3 に替えるには 1-2 間の銅箔をカッターで切り、2-3 をはんだで
+# 橋渡しする
+add(
+    Part(
+        "JP1",
+        "Jumper:SolderJumper_3_Bridged12",
+        "VINR_SEL",
+        "Jumper:SolderJumper-3_P1.3mm_Bridged12_Pad1.0x1.5mm",
+        77,
+        105,
+        0,
+        {"1": "AUD_IN", "2": "AUD_INR", "3": "ZI2S_IN"},
+        mirror=True,
+        mpn="はんだジャンパ（基板パターン）",
+        desc="PCM1808 VINR の入力元: 1-2=AC-AC 系統（既定）/ 2-3=ZMPT 系統",
+        assembly="NONE",
+        in_bom=False,
     ),
 )
 # VREF(=0.5VCC) のデカップリング（データシート推奨 0.1µ + 10µ）
@@ -556,6 +612,8 @@ TEXTS = [
     (106, 6, "D. ADC MCP3208 (SPI0 CE0)", 2.0),
     (6, 78, "E. AC-ACアダプタ二次 → 分圧/AC結合/クランプ → PCM1808 (I2S)", 2.0),
     (128, 74, "F. テストポイント / 取付穴", 2.0),
+    (124, 40, "Pi 5V 監視: +5VF を 1/2 に分圧 → CH7", 1.5),
+    (52, 101, "ZMPT → PCM1808 R ch（JP1: 既定 1-2 = AC-AC、2-3 = ZMPT）", 1.5),
 ]
 
 NOTES = (
@@ -568,16 +626,20 @@ NOTES = (
     "・目標レベル: 100Vrms 入力で モジュール出力 0.50Vrms → ADC 0.75Vrms(1.06Vpk)。\n"
     "  ADC 上限 1.5Vpk まで +41%（スウェル 107V は +7%）。"
     "モジュールの半固定で合わせる。\n"
-    "・CH1 = VMID 監視（バイアス健全性の診断用）。CH2-7 は J5（未実装）へ。\n"
+    "・CH1 = VMID 監視（バイアス健全性の診断用）。CH7 = Pi の 5V 監視\n"
+    "  （LDO 入力 +5VF を 1/2 に分圧）。CH2-6 は J5（未実装）へ。\n"
+    "・F1: J2 から外へ出す 5V の PTC（保持 100mA）。\n"
     "・音声系: 9VAC公称で 0.43Vrms、無負荷13Vrms+15%でも 0.71Vrms(1.0Vpk)。\n"
     "  クランプは 1N4148W 3段直列×逆並列（通常レベルで導通させない）。\n"
     "・PCM1808 は I2S マスタ（MD1=MD0=H: 256fs、12.288MHz → 48kHz、64BCK/フレーム）。\n"
     "  Pi: dtoverlay=ugreen-dabboard,card-name=acmon\n"
     "  acmon: -audio-device plughw:CARD=acmon -audio-format S32_LE -audio-rate 48000\n"
     "  （S32_LE 以外は Pi 側のフレーム長が 64BCK と合わず、R ch がずれる）\n"
+    "・JP1: VINR の入力元。既定 1-2 は AC-AC 系統（L/R 同一）。2-3 にすると\n"
+    "  ZMPT 系統が R ch に入る（acmon -audio-channels 2 -zmpt-source i2s）。\n"
     "・PCM1808 のフルスケールは 0.6×VCC。VCC は LDO(U5) で 4.68V に安定化\n"
     "  （フルスケール 2.8Vpp）。Pi の 5V が約 4.7V を下回ると LDO が効かず、\n"
-    "  音声系の振幅が 5V に比例して変わる。"
+    "  音声系の振幅が 5V に比例して変わる（CH7 の 5V 監視で分かる）。"
 )
 NOTES_POS = (106, 72)
 # 受動部品経由でしか給電されない電源ネットの PWR_FLAG（ネット, x, y）

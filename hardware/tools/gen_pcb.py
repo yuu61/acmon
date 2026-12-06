@@ -26,7 +26,7 @@ MM = pcbnew.FromMM
 # 電源ネットクラス（0.5mm）にするネット。ローカルラベルのネットは
 # シート名付きの名前で指定する。Freerouting はピン手前で線幅を半分に
 # 絞るので、既定（0.25mm）のままだと 0.125mm になり最小線幅 0.15mm を下回ることがある
-POWER_NETS = ("+3V3", "+5V", "GND", "/+5VF", "/+4V7A")
+POWER_NETS = ("+3V3", "+5V", "GND", "/+5VF", "/+4V7A", "/ZMPT_5V")
 # 基板に持たせる回路図のユーザフィールド（シルクには出さず F.Fab に非表示で置く）
 FIELDS = ("LCSC", "MPN", "Assembly", "Description", "Datasheet")
 
