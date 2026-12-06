@@ -241,7 +241,7 @@ def place_refs(board: pcbnew.BOARD) -> list[str]:
         ref.SetTextThickness(MM(REF_THICK))
         ref.SetHorizJustify(pcbnew.GR_TEXT_H_ALIGN_CENTER)
         ref.SetVertJustify(pcbnew.GR_TEXT_V_ALIGN_CENTER)
-        # J4 などライブラリ既定が off の部品があるので明示する
+        # ライブラリ既定が off の部品もあるので明示する
         set_flag(ref.SetKeepUpright, value=True)
         ref.SetTextAngleDegrees(0)
         ref.SetPosition(fp.GetPosition())
@@ -378,7 +378,7 @@ def build() -> pcbnew.BOARD:
     return board
 
 
-# J3/J4 は基板外へはみ出すシルク線を削っている（trim_edge_silk）ため、ライブラリとの
+# J3 は基板外へはみ出すシルク線を削っている（trim_edge_silk）ため、ライブラリとの
 # 差分チェックは意図的な差分しか報告しない。DRC を 0 件で運用するため無視に設定する。
 RULE_SEVERITIES = {"lib_footprint_mismatch": "ignore"}
 

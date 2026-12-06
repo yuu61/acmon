@@ -8,7 +8,7 @@ from __future__ import annotations
 import sys
 
 import netlist
-from expected_nets import EXPECTED, J1_UNUSED
+from expected_nets import EXPECTED, J1_UNUSED, OTHER_UNUSED
 
 
 def actual_nets() -> dict[str, set[str]]:
@@ -48,7 +48,7 @@ def main() -> int:
     ok = compare_named(named)
 
     unc_pins = {p for v in unconnected.values() for p in v}
-    exp_unc = {f"J1.{p}" for p in J1_UNUSED}
+    exp_unc = {f"J1.{p}" for p in J1_UNUSED} | OTHER_UNUSED
     if unc_pins != exp_unc:
         print("[未接続ピン不一致]")
         print(f"   不足: {sorted(exp_unc - unc_pins)}")

@@ -68,7 +68,7 @@ R0603 = {
     "100k": ("C25803", "0603WAF1003T5E", "100kΩ ±1% 0603"),
 }
 R1206 = {
-    "1.8k": ("C22108", "1206W4F1801T5E", "1.8kΩ ±1% 250mW 1206"),
+    "2k": ("C17944", "1206W4F2001T5E", "2kΩ ±1% 250mW 1206"),
 }
 CAPS = {
     ("100n", FP_C0603): ("C14663", "CC0603KRX7R9BB104", "100nF 50V X7R 0603"),
@@ -78,6 +78,7 @@ CAPS = {
     ("4.7u", FP_C0805): ("C1779", "CL21A475KAQNNNE", "4.7µF 25V X5R 0805"),
 }
 MCP6002 = {"lcsc": "C7377", "mpn": "MCP6002T-I/SN"}
+FP_L0603 = "Inductor_SMD:L_0603_1608Metric"
 
 
 def res(ref: str, value: str, at: Pos, nets: Nets, *, fp: str = FP_R0603) -> Part:
@@ -176,6 +177,10 @@ J1_NETS.update(
         "21": "SPI_MISO",
         "23": "SPI_SCLK",
         "24": "SPI_CE0",
+        # I2S（Pi はクロックを受ける側。PCM1808 がマスタ）
+        "12": "I2S_BCK",  # GPIO18 PCM_CLK
+        "35": "I2S_LRCK",  # GPIO19 PCM_FS
+        "38": "I2S_DOUT",  # GPIO20 PCM_DIN
     },
 )
 for _g in ("6", "9", "14", "20", "25", "30", "34", "39"):
@@ -201,22 +206,26 @@ add(
 # ==========================================================================
 # B. 精密基準電圧 VREF=3.000V（行 y=18）と 中点 VMID=1.500V（行 y=21）
 # ==========================================================================
+# 3.3V から給電する（ドロップアウト最大 20mV）。5V 給電の基準は 3.3V が無い間も
+# MCP3208 の VREF に電圧をかけ、絶対最大定格（VDD+0.6V）を超えるので使わない。
 add(
     Part(
         "U2",
-        "Reference_Voltage:REF3030",
-        "REF3030AIDBZR",
-        "Package_TO_SOT_SMD:SOT-23",
+        # Vref ピンを power_out にしたプロジェクト版（acmon-hat/acmon.kicad_sym）
+        "acmon:REF2030",
+        "REF2030AIDDCR",
+        "Package_TO_SOT_SMD:SOT-23-5",
         42,
         18,
         0,
-        {"IN": "+3V3", "OUT": "VREF", "GND": "GND"},
-        lcsc="C38423",
-        mpn="REF3030AIDBZR",
-        desc="3.0V 直列型基準 SOT-23",
+        # EN は VIN-0.7V 以上で動作。Vbias(=VREF/2) は使わない（VMID は分圧で作る）
+        {"IN": "+3V3", "EN": "+3V3", "GND": "GND", "Vref": "VREF", "Vbias": None},
+        lcsc="C528704",
+        mpn="REF2030AIDDCR",
+        desc="3.0V 低ドリフト基準 8ppm/°C ±0.05% SOT-23-5",
     ),
 )
-cap("C9", "100n", (37, 18, 0), ("+3V3", "GND"))  # REF3030 入力
+cap("C9", "100n", (35, 18, 0), ("+3V3", "GND"))  # REF2030 入力
 cap("C7", "1u", (48, 19.5, 0), ("VREF", "GND"))  # VREF 主デカップリング
 cap("C8", "100n", (52, 19.5, 0), ("VREF", "GND"))  # VREF HF デカップリング
 tp("TP1", (56, 18), "VREF")
@@ -319,7 +328,7 @@ add(
     Part(
         "U1",
         "Analog_ADC:MCP3208",
-        "MCP3208-CI/SL",
+        "MCP3208T-CI/SL",
         "Package_SO:SOIC-16_3.9x9.9mm_P1.27mm",
         116,
         24,
@@ -342,10 +351,11 @@ add(
             "Dout": "SPI_MISO",
             "CLK": "SPI_SCLK",
         },
-        lcsc="C16939",
-        mpn="MCP3208-CI/SL",
+        lcsc="C626764",
+        mpn="MCP3208T-CI/SL",
         desc=(
-            "12bit 8ch SAR ADC SOIC-16（在庫少: 代替 C626764=同T&R品 / C2979740=BI/SL）"
+            "12bit 8ch SAR ADC SOIC-16 テープ品"
+            "（欠品時の代替: C16939=同チューブ品 / C2979740=BI/SL）"
         ),
     ),
 )
@@ -378,7 +388,7 @@ add(
 )
 
 # ==========================================================================
-# E. AC-ACアダプタ二次 → 分圧 → AC結合 → クランプ → 3.5mm ライン出力（行 y=86）
+# E. AC-ACアダプタ二次 → 分圧 → AC結合 → クランプ → PCM1808 → I2S（行 y=86）
 # ==========================================================================
 add(
     Part(
@@ -396,8 +406,8 @@ add(
         assembly="HAND",
     ),
 )
-# Rtop: 13Vrms 時 84mW
-res("R9", "1.8k", (22, 86, 90), ("AC_IN", "AC_DIV"), fp=FP_R1206)
+# Rtop: 13Vrms 時 77mW、さらに +15% で 102mW（定格 250mW）。1206 の Basic 部品
+res("R9", "2k", (22, 86, 90), ("AC_IN", "AC_DIV"), fp=FP_R1206)
 res("R10", "100", (27, 87.5, 0), ("AC_DIV", "GND"))  # Rbottom
 cap("C14", "4.7u", (32, 86, 90), ("AC_DIV", "AUDIO_OUT"), fp=FP_C0805)  # AC 結合
 res("R11", "100k", (37, 87.5, 0), ("AUDIO_OUT", "GND"))  # 結合後ノードの DC ブリーダ
@@ -410,22 +420,87 @@ diode("D6", (48, 87.5, 270), ("AUDIO_OUT", "CLAMP_N2"))
 diode("D5", (48, 92.5, 270), ("CLAMP_N2", "CLAMP_N1"))
 diode("D4", (48, 97.5, 270), ("CLAMP_N1", "GND"))
 tp("TP5", (54, 86), "AUDIO_OUT")
+# 1k: Pi 停止中（PCM1808 無給電）に入力保護ダイオードへ流れる電流を 1mA 程度に制限。
+# 10n と合わせて fc≈16kHz の前段フィルタ（データシート推奨範囲 100Ω/10nF〜1k/1nF）
+res("R13", "1k", (58, 86, 90), ("AUDIO_OUT", "AUD_FILT"))
+cap("C21", "10n", (65, 87.5, 0), ("AUD_FILT", "GND"))
+# AC 結合（入力の中心は内部で 0.5VCC=2.5V）。L/R を束ねて同じ信号にする
+# （Pi の I2S は 2ch 固定。plughw で 1ch にしたとき平均でも片側でも同じ値になる）。
+# 入力抵抗 60k×2 並列=30k と fc≈5Hz
+cap("C22", "1u", (69, 86, 90), ("AUD_FILT", "AUD_IN"))
 add(
     Part(
-        "J4",
-        "Connector_Audio:AudioJack4",
-        "PJ-320D-4A",
-        "Connector_Audio:Jack_3.5mm_KoreanHropartsElec_PJ-320D-4A_Horizontal",
-        68,
-        84,
+        "U4",
+        "acmon:PCM1808",
+        "PCM1808PWR",
+        "Package_SO:TSSOP-14_4.4x5mm_P0.65mm",
+        80,
+        89,
         0,
-        {"T": "AUDIO_OUT", "R1": "AUDIO_OUT", "R2": "GND", "S": "GND"},
-        mirror=True,
-        lcsc="C95562",
-        mpn="PJ-320D-4A",
-        desc="3.5mm ジャック SMD（L/R 同一信号、USBカード LINE IN へ）",
+        {
+            "VINL": "AUD_IN",
+            "VINR": "AUD_IN",
+            "VREF": "AUD_VREF",
+            # MD1=MD0=H: マスタ 256fs（12.288MHz → fs=48kHz, BCK=64fs）
+            "MD0": "+3V3",
+            "MD1": "+3V3",
+            "FMT": "GND",  # L: I2S 24bit
+            "SCKI": "AUD_SCKI",
+            "BCK": "I2S_BCK",
+            "LRCK": "I2S_LRCK",
+            "DOUT": "I2S_DOUT",
+            "VCC": "+5VA",
+            "VDD": "+3V3",
+            "AGND": "GND",
+            "DGND": "GND",
+        },
+        lcsc="C55513",
+        mpn="PCM1808PWR",
+        desc="24bit 96kHz ステレオ ΔΣ ADC TSSOP-14（I2S マスタで使用）",
     ),
 )
+# VREF(=0.5VCC) のデカップリング（データシート推奨 0.1µ + 10µ）
+cap("C19", "10u", (69, 95.5, 0), ("AUD_VREF", "GND"), fp=FP_C0805)
+cap("C20", "100n", (64, 95.5, 0), ("AUD_VREF", "GND"))
+# アナログ電源 VCC: Pi の 5V をフェライトビーズで濾す
+add(
+    Part(
+        "FB1",
+        "Device:FerriteBead_Small",
+        "600R@100MHz",
+        FP_L0603,
+        60,
+        76,
+        90,
+        {"1": "+5V", "2": "+5VA"},
+        lcsc="C1002",
+        mpn="GZ1608D601TF",
+        desc="フェライトビーズ 600Ω@100MHz 200mA 0603",
+    ),
+)
+cap("C16", "10u", (65, 77.5, 0), ("+5VA", "GND"), fp=FP_C0805)
+cap("C15", "100n", (69, 77.5, 0), ("+5VA", "GND"))
+# デジタル電源 VDD
+cap("C18", "10u", (88, 77.5, 0), ("+3V3", "GND"), fp=FP_C0805)
+cap("C17", "100n", (84, 77.5, 0), ("+3V3", "GND"))
+# システムクロック 12.288MHz（Pi は MCLK を出さないので基板上で作る）
+add(
+    Part(
+        "Y1",
+        "Oscillator:SG-210STF",
+        "12.288MHz",
+        "Oscillator:Oscillator_SMD_SeikoEpson_SG210-4Pin_2.5x2.0mm",
+        95,
+        85,
+        0,
+        {"~{ST}": "+3V3", "OUT": "AUD_SCKI", "Vcc": "+3V3", "GND": "GND"},
+        mirror=True,
+        lcsc="C255992",
+        mpn="X1G0041710019 (SG-210STF 12.288MHz)",
+        desc="CMOS 水晶発振器 12.288MHz ±50ppm 2520（ST=H で発振）",
+    ),
+)
+cap("C24", "100n", (102, 85.5, 0), ("+3V3", "GND"))
 
 # ==========================================================================
 # F. GND テストポイントと取付穴
@@ -454,7 +529,7 @@ TEXTS = [
     (34, 6, "B. 精密基準 VREF=3.000V / 中点 VMID=1.500V", 2.0),
     (30, 36, "C. ZMPT101B 入力: AC結合 → 1.5V再バイアス → ×1.5 → ADC CH0", 2.0),
     (106, 6, "D. ADC MCP3208 (SPI0 CE0)", 2.0),
-    (6, 78, "E. AC-ACアダプタ二次 → 分圧/AC結合/クランプ → USBカード LINE IN", 2.0),
+    (6, 78, "E. AC-ACアダプタ二次 → 分圧/AC結合/クランプ → PCM1808 (I2S)", 2.0),
     (128, 74, "F. テストポイント / 取付穴", 2.0),
 ]
 
@@ -469,8 +544,15 @@ NOTES = (
     "  ADC 上限 1.5Vpk まで +41%（スウェル 107V は +7%）。"
     "モジュールの半固定で合わせる。\n"
     "・CH1 = VMID 監視（バイアス健全性の診断用）。CH2-7 は J5（未実装）へ。\n"
-    "・音声系: 9VAC公称で 0.47Vrms、無負荷13Vrms+15%でも 0.78Vrms(1.1Vpk)。\n"
+    "・音声系: 9VAC公称で 0.43Vrms、無負荷13Vrms+15%でも 0.71Vrms(1.0Vpk)。\n"
     "  クランプは 1N4148W 3段直列×逆並列（通常レベルで導通させない）。\n"
-    "・acmon 起動は -audio-format S16_LE（UCA222 は 16bit）。"
+    "・PCM1808 は I2S マスタ（MD1=MD0=H: 256fs、12.288MHz → 48kHz、64BCK/フレーム）。\n"
+    "  Pi: dtoverlay=ugreen-dabboard,card-name=acmon\n"
+    "  acmon: -audio-device plughw:CARD=acmon -audio-format S32_LE -audio-rate 48000\n"
+    "  （S32_LE 以外は Pi 側のフレーム長が 64BCK と合わず、R ch がずれる）\n"
+    "・PCM1808 のフルスケールは 0.6×VCC（5V で 3.0Vpp）。音声系の振幅は Pi の 5V に\n"
+    "  比例して変わる（THD・高調波比は影響を受けない）。"
 )
 NOTES_POS = (106, 72)
+# 受動部品経由でしか給電されない電源ネットの PWR_FLAG（ネット, x, y）
+PWR_FLAG_NETS = [("+5VA", 26, 66)]

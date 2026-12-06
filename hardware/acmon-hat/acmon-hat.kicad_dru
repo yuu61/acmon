@@ -5,3 +5,9 @@
 (rule "J1_GND_spokes"
   (condition "A.Parent == 'J1'")
   (constraint min_resolved_spokes 1))
+
+# J2（ZMPT 用 1x4 ヘッダ）の GND（3・4 番）も両面ベタに接続する THT ピン。表面側はピン横を
+# 配線が通るとスポークが 1 本になることがあるが、裏面ベタからも接続されるので 1 本で許容する。
+(rule "J2_GND_spokes"
+  (condition "A.Parent == 'J2'")
+  (constraint min_resolved_spokes 1))

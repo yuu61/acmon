@@ -1,0 +1,4 @@
+(sym_lib_table
+	(version 7)
+	(lib (name "acmon") (type "KiCad") (uri "${KIPRJMOD}/acmon.kicad_sym") (options "") (descr "acmon HAT 専用シンボル（KiCad 標準ライブラリに無い部品）"))
+)

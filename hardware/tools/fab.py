@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import csv
 import io
-import math
 import re
 import shutil
 import sys
@@ -29,7 +28,6 @@ from pathlib import Path
 
 import kcli
 import netlist
-import sexpr
 from netlist import natural
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -47,9 +45,8 @@ GERBER_LAYERS = (
 ROTATION_OFFSETS = [
     (r"^SOIC-", 270),
     (r"^SOT-23", 180),
+    (r"^TSSOP-", 270),
 ]
-# 座標をフットプリント原点ではなくパッド群の中心で渡す部品（原点が本体中心から外れる）
-CENTER_FROM_PADS = {"J4"}
 
 GERBER_ARGS = ["--check-zones", "--subtract-soldermask", "--no-x2", "-l", GERBER_LAYERS]
 DRILL_ARGS = [
@@ -129,35 +126,9 @@ def rotation_offset(package: str) -> int:
     return 0
 
 
-def _footprint_of(tree: list[sexpr.Node], ref: str) -> list[sexpr.Node]:
-    for fp in sexpr.findall(tree, "footprint"):
-        for p in sexpr.findall(fp, "property"):
-            if p[1:3] == ["Reference", ref]:
-                return fp
-    msg = f"{ref} が基板に無い"
-    raise SystemExit(msg)
-
-
-def pad_center(ref: str) -> tuple[float, float]:
-    """基板ファイルから部品のパッド外接矩形の中心（基板座標、y 下向き）を求める。"""
-    fp = _footprint_of(sexpr.parse(PCB.read_text(encoding="utf-8")), ref)
-    fx, fy, *rot = (float(v) for v in sexpr.find(fp, "at")[1:])
-    a = math.radians(rot[0] if rot else 0.0)
-    xs, ys = [], []
-    for pad in sexpr.findall(fp, "pad"):
-        px, py = (float(v) for v in sexpr.find(pad, "at")[1:3])
-        # KiCad は y 下向き・角度は反時計回り（画面上）
-        xs.append(fx + px * math.cos(a) + py * math.sin(a))
-        ys.append(fy - px * math.sin(a) + py * math.cos(a))
-    return (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
-
-
 def _cpl_row(r: dict[str, str]) -> list[str]:
     layer = "Top" if r["Side"].lower() == "top" else "Bottom"
     x, y = float(r["PosX"]), float(r["PosY"])
-    if r["Ref"] in CENTER_FROM_PADS:
-        cx, cy = pad_center(r["Ref"])
-        x, y = cx, -cy  # 座標ファイルは y 上向き
     rot = (float(r["Rot"]) + rotation_offset(r["Package"])) % 360
     return [r["Ref"], f"{x:.4f}", f"{y:.4f}", layer, f"{rot:.0f}"]
 

@@ -24,6 +24,8 @@ from sexpr import Q
 KICAD_SYM = Path("C:/Program Files/KiCad/10.0/share/kicad/symbols")
 PROJECT = "acmon-hat"
 OUT = Path(__file__).resolve().parents[1] / "acmon-hat" / f"{PROJECT}.kicad_sch"
+# KiCad 標準に無いシンボルのプロジェクトライブラリ（acmon-hat/sym-lib-table に登録）
+PROJECT_LIBS = {"acmon": OUT.parent / "acmon.kicad_sym"}
 NS = uuid.UUID("6b1f6a52-3a0e-4b8f-9d3c-ac0000000001")
 ROOT_UUID = str(uuid.uuid5(NS, "root-sheet"))
 POWER_NETS = {"GND": "power:GND", "+3V3": "power:+3V3", "+5V": "power:+5V"}
@@ -54,9 +56,8 @@ _libcache: dict[str, list[sexpr.Node]] = {}
 
 def _lib(lib: str) -> list[sexpr.Node]:
     if lib not in _libcache:
-        _libcache[lib] = sexpr.parse(
-            (KICAD_SYM / f"{lib}.kicad_sym").read_text(encoding="utf-8"),
-        )
+        path = PROJECT_LIBS.get(lib, KICAD_SYM / f"{lib}.kicad_sym")
+        _libcache[lib] = sexpr.parse(path.read_text(encoding="utf-8"))
     return _libcache[lib]
 
 
@@ -579,7 +580,8 @@ def _lib_field(
 ) -> tuple[Point, list[str] | None]:
     """ライブラリ定義のフィールド位置と揃えをシート座標へ写す。
 
-    rot=0 前提。mirror は左右反転。
+    rot=0 前提。mirror は左右反転。左右反転したシンボルでは KiCad が表示時に
+    フィールドの揃えも反転するので、揃えはライブラリの値のまま渡す（位置だけ写す）。
     """
     sx, sy = origin
     for c in sexpr.findall(flat, "property"):
@@ -587,11 +589,7 @@ def _lib_field(
             at = sexpr.find(c, "at")
             j = sexpr.find(sexpr.find(c, "effects"), "justify")
             just = [str(v) for v in j[1:]] if j else None
-            lx = float(at[1])
-            if mirror:
-                lx = -lx
-                if just:
-                    just = [{"left": "right", "right": "left"}.get(v, v) for v in just]
+            lx = -float(at[1]) if mirror else float(at[1])
             return (round(sx + lx, 4), round(sy - float(at[2]), 4)), just
     return (sx, sy), None
 
@@ -621,6 +619,12 @@ def build() -> list[sexpr.Node]:
             sh.power(net, x, y, UP)
             sh.items.append(wire((x, y), (x, y + 2 * G)))
             sh.pwr_flag(x, y + 2 * G, DOWN)
+    # フィルタ後の電源など、受動部品経由でしか給電されないローカル電源ネット
+    for net, gx, gy in design.PWR_FLAG_NETS:
+        x, y = gx * G, gy * G
+        sh.pwr_flag(x, y, UP)
+        sh.items.append(wire((x, y), (x, y + 2 * G)))
+        sh.items.append(label(net, x, y + 2 * G, DOWN))
 
     for gx, gy, s, size in design.TEXTS:
         sh.items.append(text(s, gx * G, gy * G, size=size, bold=True))
@@ -643,7 +647,7 @@ def build() -> list[sexpr.Node]:
             [
                 "comment",
                 1,
-                Q("Raspberry Pi 4 / ZMPT101B + MCP3208 / AC-AC → USBサウンドカード"),
+                Q("Raspberry Pi 4 / ZMPT101B + MCP3208 / AC-AC → PCM1808 (I2S)"),
             ],
             ["comment", 2, Q("一次側(100V)は基板に載せない。SELV のみ。")],
         ],
