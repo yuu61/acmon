@@ -1,4 +1,6 @@
-"""回路図のネットリストと pcb_layout.py から基板 (.kicad_pcb) を生成する（配線前）。
+"""回路図のネットリストと配置データから基板 (.kicad_pcb) を生成する（配線前）。
+
+対象の基板は環境変数 ACMON_BOARD（tools/project.py）で選ぶ。
 
 KiCad 同梱の Python で実行する:
   "C:/Program Files/KiCad/10.0/bin/python.exe" gen_pcb.py
@@ -12,21 +14,19 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import netlist
-import pcb_layout as layout
 import pcbnew
+import project
+from project import layout
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
-ROOT = Path(__file__).resolve().parents[1]
-PCB = ROOT / "acmon-hat" / "acmon-hat.kicad_pcb"
+PCB = project.PCB
 FPLIB = Path("C:/Program Files/KiCad/10.0/share/kicad/footprints")
+# KiCad 標準に無いフットプリントのプロジェクトライブラリ
+# （各プロジェクトの fp-lib-table に登録）
+PROJECT_FPLIBS = {"acmon": project.DIR / "acmon.pretty"}
 MM = pcbnew.FromMM
-
-# 電源ネットクラス（0.5mm）にするネット。ローカルラベルのネットは
-# シート名付きの名前で指定する。Freerouting はピン手前で線幅を半分に
-# 絞るので、既定（0.25mm）のままだと 0.125mm になり最小線幅 0.15mm を下回ることがある
-POWER_NETS = ("+3V3", "+5V", "GND", "/+5VF", "/+4V7A", "/ZMPT_5V")
 # 基板に持たせる回路図のユーザフィールド（シルクには出さず F.Fab に非表示で置く）
 FIELDS = ("LCSC", "MPN", "Assembly", "Description", "Datasheet")
 
@@ -42,6 +42,7 @@ REF_HIDDEN_COST = 4  # 他部品の下に隠れる場合の減点
 REF_AMBIGUOUS_COST = 2
 
 Rect = tuple[float, float, float, float]  # x0, y0, x1, y1 [mm]
+Point = tuple[float, float]
 
 
 def pt(x: float, y: float) -> pcbnew.VECTOR2I:
@@ -104,14 +105,15 @@ def setup_rules(board: pcbnew.BOARD) -> None:
     dflt.SetTrackWidth(MM(0.25))
     dflt.SetViaDiameter(MM(0.6))
     dflt.SetViaDrill(MM(0.3))
-    pwr = pcbnew.NETCLASS("Power")
-    pwr.SetClearance(MM(0.2))
-    pwr.SetTrackWidth(MM(0.5))
-    pwr.SetViaDiameter(MM(0.6))
-    pwr.SetViaDrill(MM(0.3))
-    ns.SetNetclass("Power", pwr)
-    for n in POWER_NETS:
-        ns.SetNetclassPatternAssignment(n, "Power")
+    for name, (clearance, width, nets) in layout.NETCLASSES.items():
+        nc = pcbnew.NETCLASS(name)
+        nc.SetClearance(MM(clearance))
+        nc.SetTrackWidth(MM(width))
+        nc.SetViaDiameter(MM(0.6))
+        nc.SetViaDrill(MM(0.3))
+        ns.SetNetclass(name, nc)
+        for n in nets:
+            ns.SetNetclassPatternAssignment(n, name)
 
 
 def _edge(board: pcbnew.BOARD, shape: int) -> pcbnew.PCB_SHAPE:
@@ -122,8 +124,83 @@ def _edge(board: pcbnew.BOARD, shape: int) -> pcbnew.PCB_SHAPE:
     return s
 
 
+def _poly(points: list[tuple[float, float]]) -> list[tuple[Point, Point]]:
+    """多角形の辺（始点, 終点）の一覧。"""
+    return list(zip(points, points[1:] + points[:1], strict=True))
+
+
+def seg_dist(p: Point, a: Point, b: Point) -> float:
+    """点 p と線分 ab の距離。"""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    len2 = dx * dx + dy * dy
+    t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len2 if len2 else 0.0
+    t = max(0.0, min(1.0, t))
+    return ((p[0] - a[0] - t * dx) ** 2 + (p[1] - a[1] - t * dy) ** 2) ** 0.5
+
+
+def point_in_board(x: float, y: float, margin: float) -> bool:
+    """点が基板の内側にあり、外形から margin より離れているか。"""
+    if layout.OUTLINE is None:
+        b = layout.BOARD
+        inside_x = b["x0"] + margin < x < b["x1"] - margin
+        return inside_x and b["y0"] + margin < y < b["y1"] - margin
+    edges = _poly([(px, py) for px, py, _ in layout.OUTLINE])
+    crossings = sum(
+        1
+        for a, b in edges
+        if (a[1] > y) != (b[1] > y)
+        and x < a[0] + (y - a[1]) * (b[0] - a[0]) / (b[1] - a[1])
+    )
+    return crossings % 2 == 1 and all(seg_dist((x, y), a, b) > margin for a, b in edges)
+
+
+def rect_in_board(r: Rect, margin: float) -> bool:
+    """矩形が基板の内側にあり、外形から margin 以上離れているか。"""
+    if layout.OUTLINE is None:
+        b = layout.BOARD
+        inside_x = b["x0"] + margin <= r[0] and r[2] <= b["x1"] - margin
+        return inside_x and b["y0"] + margin <= r[1] and r[3] <= b["y1"] - margin
+    xs = (r[0], (r[0] + r[2]) / 2, r[2])
+    ys = (r[1], (r[1] + r[3]) / 2, r[3])
+    return all(point_in_board(x, y, margin) for x in xs for y in ys)
+
+
+def _outline_polygon(board: pcbnew.BOARD) -> None:
+    """layout.OUTLINE の多角形を、R の指定された角を丸めて描く。"""
+    pts = layout.OUTLINE
+    n = len(pts)
+    ends = []  # 各角の（入る点, 円弧の中点, 出る点）
+    for i, (x, y, r) in enumerate(pts):
+        if r == 0:
+            ends.append(((x, y), None, (x, y)))
+            continue
+        px, py, _ = pts[i - 1]
+        nx, ny, _ = pts[(i + 1) % n]
+        u = ((px - x) / abs(px - x + py - y), (py - y) / abs(px - x + py - y))
+        v = ((nx - x) / abs(nx - x + ny - y), (ny - y) / abs(nx - x + ny - y))
+        k = r * (1 - 2**-0.5)  # 90° の角の円弧の中点は角から (u+v)·k
+        ends.append(
+            (
+                (x + u[0] * r, y + u[1] * r),
+                (x + (u[0] + v[0]) * k, y + (u[1] + v[1]) * k),
+                (x + v[0] * r, y + v[1] * r),
+            )
+        )
+    for i, (a, m, c) in enumerate(ends):
+        if m is not None:
+            arc = _edge(board, pcbnew.SHAPE_T_ARC)
+            arc.SetArcGeometry(pt(*a), pt(*m), pt(*c))
+        nxt = ends[(i + 1) % n][0]
+        seg = _edge(board, pcbnew.SHAPE_T_SEGMENT)
+        seg.SetStart(pt(*c))
+        seg.SetEnd(pt(*nxt))
+
+
 def outline(board: pcbnew.BOARD) -> None:
-    """基板外形（角 R の長方形）を Edge.Cuts に描く。"""
+    """基板外形を Edge.Cuts に描く（既定は角 R の長方形）。"""
+    if layout.OUTLINE is not None:
+        _outline_polygon(board)
+        return
     b = layout.BOARD
     x0, y0, x1, y1, r = b["x0"], b["y0"], b["x1"], b["y1"], b["r"]
     k = r * (1 - 2**-0.5)  # 角 R の中点オフセット
@@ -210,21 +287,12 @@ def _best_ref_spot(
     soft: list[tuple[str, Rect]],
 ) -> tuple[float, float, int, Rect] | None:
     """重なり禁止領域を避け、部品に近く隠れにくい候補を選ぶ（同点なら先の候補）。"""
-    b = layout.BOARD
-    inner = (
-        b["x0"] + REF_EDGE,
-        b["y0"] + REF_EDGE,
-        b["x1"] - REF_EDGE,
-        b["y1"] - REF_EDGE,
-    )
     tb = box(fp.Reference().GetBoundingBox())
     court = box(fp.GetCourtyard(pcbnew.F_CrtYd).BBox())
     cx, cy = (court[0] + court[2]) / 2, (court[1] + court[3]) / 2
     best = None
     for x, y, ang, r in _ref_candidates(court, tb[2] - tb[0], tb[3] - tb[1]):
-        inside = inner[0] <= r[0] and r[2] <= inner[2]
-        inside = inside and inner[1] <= r[1] and r[3] <= inner[3]
-        if not inside or any(overlaps(r, o) for o in hard):
+        if not rect_in_board(r, REF_EDGE) or any(overlaps(r, o) for o in hard):
             continue
         cost = abs(x - cx) + abs(y - cy) + (REF_VERTICAL_COST if ang else 0)
         cost += sum(
@@ -276,50 +344,54 @@ def place_refs(board: pcbnew.BOARD) -> list[str]:
 
 def trim_edge_silk(board: pcbnew.BOARD) -> None:
     """基板外へはみ出すライブラリのシルク線（端面コネクタの外形線）を削る。"""
-    b = layout.BOARD
-    m = 0.3
     for fp in board.GetFootprints():
         for g in list(fp.GraphicalItems()):
             on_silk = g.GetLayer() in {pcbnew.F_SilkS, pcbnew.B_SilkS}
             if not on_silk or g.GetClass() == "PCB_FIELD":
                 continue
-            x0, y0, x1, y1 = box(g.GetBoundingBox())
-            out_x = x0 < b["x0"] + m or x1 > b["x1"] - m
-            out_y = y0 < b["y0"] + m or y1 > b["y1"] - m
-            if out_x or out_y:
+            if not rect_in_board(box(g.GetBoundingBox()), 0.3):
                 fp.Remove(g)
 
 
-def gnd_zones(board: pcbnew.BOARD) -> None:
-    """表裏全面に GND ベタを置く（充填は呼び出し側）。"""
-    # KiCad 10 の SWIG では LoadBoard した基板の FindNet/GetNetInfo が
-    # 使えないため、ネット番号はパッドから引く
-    gnd_code = next(
+def net_code(board: pcbnew.BOARD, name: str) -> int:
+    """ネット名からネット番号を引く。
+
+    KiCad 10 の SWIG では LoadBoard した基板の FindNet/GetNetInfo が
+    使えないため、パッドから引く。
+    """
+    return next(
         p.GetNetCode()
         for fp in board.GetFootprints()
         for p in fp.Pads()
-        if p.GetNetname() == "GND"
+        if p.GetNetname() == name
     )
-    b = layout.BOARD
-    for layer in (pcbnew.F_Cu, pcbnew.B_Cu):
+
+
+# ベタとパッドのつなぎ方（layout.ZONE_PAD_CONNECTION）。tht_thermal は SMD を直結し、
+# 手はんだのスルーホールだけサーマルにする
+PAD_CONNECTIONS = {
+    "thermal": pcbnew.ZONE_CONNECTION_THERMAL,
+    "tht_thermal": pcbnew.ZONE_CONNECTION_THT_THERMAL,
+}
+
+
+def zones(board: pcbnew.BOARD) -> None:
+    """layout.ZONES のベタを置く（充填は呼び出し側）。"""
+    layers = {"F.Cu": pcbnew.F_Cu, "B.Cu": pcbnew.B_Cu}
+    for net, layer, outline_pts, priority in layout.ZONES:
         z = pcbnew.ZONE(board)
-        z.SetLayer(layer)
-        z.SetNetCode(gnd_code)
+        z.SetLayer(layers[layer])
+        z.SetNetCode(net_code(board, net))
         z.SetLocalClearance(MM(0.3))
         z.SetMinThickness(MM(0.25))
         z.SetThermalReliefGap(MM(0.4))
         z.SetThermalReliefSpokeWidth(MM(0.4))
-        z.SetPadConnection(pcbnew.ZONE_CONNECTION_THERMAL)
+        z.SetPadConnection(PAD_CONNECTIONS[layout.ZONE_PAD_CONNECTION])
         z.SetIslandRemovalMode(pcbnew.ISLAND_REMOVAL_MODE_ALWAYS)
-        z.SetAssignedPriority(0)
+        z.SetAssignedPriority(priority)
         poly = z.Outline()
         poly.NewOutline()
-        for x, y in (
-            (b["x0"], b["y0"]),
-            (b["x1"], b["y0"]),
-            (b["x1"], b["y1"]),
-            (b["x0"], b["y1"]),
-        ):
+        for x, y in outline_pts:
             poly.Append(MM(x), MM(y))
         board.Add(z)
 
@@ -327,7 +399,8 @@ def gnd_zones(board: pcbnew.BOARD) -> None:
 def _footprint(c: netlist.Component) -> pcbnew.FOOTPRINT:
     """ライブラリからフットプリントを読み、回路図の属性を写す。"""
     lib, name = c.footprint.split(":")
-    fp = pcbnew.FootprintLoad(str(FPLIB / f"{lib}.pretty"), name)
+    path = PROJECT_FPLIBS.get(lib, FPLIB / f"{lib}.pretty")
+    fp = pcbnew.FootprintLoad(str(path), name)
     if fp is None:
         msg = f"footprint not found: {c.footprint}"
         raise RuntimeError(msg)
@@ -342,7 +415,7 @@ def _footprint(c: netlist.Component) -> pcbnew.FOOTPRINT:
             f.SetLayer(pcbnew.F_Fab)
     fp.SetPath(pcbnew.KIID_PATH("/" + c.uuid))
     fp.SetSheetname("/")
-    fp.SetSheetfile("acmon-hat.kicad_sch")
+    fp.SetSheetfile(project.SCH.name)
     # ライブラリ側の既定（取付穴は BOM・座標ファイル対象外など）は残して上乗せする
     fp.SetDNP(fp.IsDNP() or c.dnp)
     fp.SetExcludedFromBOM(fp.IsExcludedFromBOM() or c.exclude_bom)
@@ -391,7 +464,7 @@ def build() -> pcbnew.BOARD:
     hidden = place_refs(board)
     if hidden:
         print("リファレンスを置けず非表示:", ", ".join(hidden))
-    gnd_zones(board)
+    zones(board)
     return board
 
 

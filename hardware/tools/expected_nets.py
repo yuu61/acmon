@@ -207,3 +207,6 @@ OTHER_UNUSED = {
     "D5.3",
     "D6.3",
 }
+
+# 無接続であるべきピンすべて（check_netlist.py が使う）
+UNCONNECTED = {f"J1.{p}" for p in J1_UNUSED} | OTHER_UNUSED

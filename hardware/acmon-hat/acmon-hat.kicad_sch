@@ -9,7 +9,7 @@
 		(date "2026-12-06")
 		(rev "1.0")
 		(comment 1 "Raspberry Pi 4 / ZMPT101B + MCP3208 / AC-AC → PCM1808 (I2S)")
-		(comment 2 "一次側(100V)は基板に載せない。SELV のみ。")
+		(comment 2 "一次側(100V)は基板に載せない（電源基板 acmon-pwr に載せる）。SELV のみ。")
 	)
 	(lib_symbols
 		(symbol "Amplifier_Operational:MCP6002-xSN"
@@ -5686,7 +5686,7 @@
 				(hide yes)
 			)
 		)
-		(property "Description" "Raspberry Pi 40ピン用 メス 2x20"
+		(property "Description" "Raspberry Pi 40ピン用 メス 2x20、上へ延長ピン（電源基板 acmon-pwr のソケットを挿す）"
 			(at 50.8 91.44 0)
 			(effects
 				(font
@@ -5704,7 +5704,7 @@
 				(hide yes)
 			)
 		)
-		(property "MPN" "2x20 ピンソケット 2.54mm (高さ8.5mm)"
+		(property "MPN" "2x20 スタッキングヘッダ 2.54mm 本体 8.5mm・尾 11mm（Adafruit #2223）"
 			(at 50.8 91.44 0)
 			(effects
 				(font
@@ -6749,7 +6749,7 @@
 				(hide yes)
 			)
 		)
-		(property "Description" "ZMPT101B モジュール接続（モジュールと同順 VCC/OUT/GND/GND、4P ストレート結線）"
+		(property "Description" "ZMPT 入力（電源基板 J2 から 4P ストレート結線。1=5V（電源基板では無接続）2=OUT 3,4=GND）"
 			(at 88.9 114.3 0)
 			(effects
 				(font
@@ -7765,7 +7765,7 @@
 				)
 			)
 		)
-		(property "Value" "10k"
+		(property "Value" "68k"
 			(at 202.565 121.92 0)
 			(effects
 				(font
@@ -7791,7 +7791,7 @@
 				(hide yes)
 			)
 		)
-		(property "Description" "10kΩ ±1% 0603"
+		(property "Description" "68kΩ ±1% 0603"
 			(at 198.12 120.65 0)
 			(effects
 				(font
@@ -7800,7 +7800,7 @@
 				(hide yes)
 			)
 		)
-		(property "LCSC" "C25804"
+		(property "LCSC" "C23231"
 			(at 198.12 120.65 0)
 			(effects
 				(font
@@ -7809,7 +7809,7 @@
 				(hide yes)
 			)
 		)
-		(property "MPN" "0603WAF1002T5E"
+		(property "MPN" "0603WAF6802T5E"
 			(at 198.12 120.65 0)
 			(effects
 				(font
@@ -9450,7 +9450,7 @@
 				(hide yes)
 			)
 		)
-		(property "Description" "AC-AC アダプタ二次 9VAC 入力（SELVのみ）"
+		(property "Description" "9VAC 入力（電源基板 J3 から。測定用トランスの二次、SELV のみ）"
 			(at 35.56 218.44 0)
 			(effects
 				(font
@@ -11865,7 +11865,7 @@
 				)
 			)
 		)
-		(property "Value" "75k"
+		(property "Value" "66.5k"
 			(at 164.465 187.96 0)
 			(effects
 				(font
@@ -11891,7 +11891,7 @@
 				(hide yes)
 			)
 		)
-		(property "Description" "75kΩ ±1% 0603"
+		(property "Description" "66.5kΩ ±0.1% 25ppm 薄膜 0603"
 			(at 160.02 186.69 0)
 			(effects
 				(font
@@ -11900,7 +11900,7 @@
 				(hide yes)
 			)
 		)
-		(property "LCSC" "C23242"
+		(property "LCSC" "C861515"
 			(at 160.02 186.69 0)
 			(effects
 				(font
@@ -11909,7 +11909,7 @@
 				(hide yes)
 			)
 		)
-		(property "MPN" "0603WAF7502T5E"
+		(property "MPN" "RT0603BRD0766K5L"
 			(at 160.02 186.69 0)
 			(effects
 				(font
@@ -11959,7 +11959,7 @@
 				)
 			)
 		)
-		(property "Value" "10k"
+		(property "Value" "9.09k"
 			(at 164.465 198.12 0)
 			(effects
 				(font
@@ -11985,7 +11985,7 @@
 				(hide yes)
 			)
 		)
-		(property "Description" "10kΩ ±1% 0603"
+		(property "Description" "9.09kΩ ±0.1% 25ppm 薄膜 0603"
 			(at 160.02 196.85 0)
 			(effects
 				(font
@@ -11994,7 +11994,7 @@
 				(hide yes)
 			)
 		)
-		(property "LCSC" "C25804"
+		(property "LCSC" "C861611"
 			(at 160.02 196.85 0)
 			(effects
 				(font
@@ -12003,7 +12003,7 @@
 				(hide yes)
 			)
 		)
-		(property "MPN" "0603WAF1002T5E"
+		(property "MPN" "RT0603BRD079K09L"
 			(at 160.02 196.85 0)
 			(effects
 				(font
@@ -20051,7 +20051,7 @@
 		)
 		(uuid "606510b7-1139-5d78-b386-82915506c6f9")
 	)
-	(text "C. ZMPT101B 入力: AC結合 → 1.5V再バイアス → ×1.5 → ADC CH0"
+	(text "C. ZMPT101B 入力: AC結合 → 1.5V再バイアス → ×4.4 → ADC CH0"
 		(exclude_from_sim no)
 		(at 76.2 91.44 0)
 		(effects
@@ -20062,7 +20062,7 @@
 			)
 			(justify left bottom)
 		)
-		(uuid "41e1026a-08f8-57c9-9d35-a0d39168f86f")
+		(uuid "835a37df-812a-5591-8d8f-ecc5f6ff68c9")
 	)
 	(text "D. ADC MCP3208 (SPI0 CE0)"
 		(exclude_from_sim no)
@@ -20077,7 +20077,7 @@
 		)
 		(uuid "4af4a9c2-30ef-5cfd-9f8a-a88551ab3887")
 	)
-	(text "E. AC-ACアダプタ二次 → 分圧/AC結合/クランプ → PCM1808 (I2S)"
+	(text "E. 9VAC（電源基板）→ 分圧/AC結合/クランプ → PCM1808 (I2S)"
 		(exclude_from_sim no)
 		(at 15.24 198.12 0)
 		(effects
@@ -20088,11 +20088,11 @@
 			)
 			(justify left bottom)
 		)
-		(uuid "b7d0040b-b821-5b28-b416-51e201c7ed13")
+		(uuid "2dd67629-c587-5349-b59f-3b5100233344")
 	)
 	(text "F. テストポイント / 取付穴"
 		(exclude_from_sim no)
-		(at 325.12 187.96 0)
+		(at 325.12 191.77 0)
 		(effects
 			(font
 				(size 2 2)
@@ -20101,7 +20101,7 @@
 			)
 			(justify left bottom)
 		)
-		(uuid "a0df3647-4910-5151-a509-aede119ef35e")
+		(uuid "6afa5c4f-5d2d-5836-906f-21135b282425")
 	)
 	(text "Pi 5V 監視: +5VF を 1/2 に分圧 → CH7"
 		(exclude_from_sim no)
@@ -20129,16 +20129,16 @@
 		)
 		(uuid "21ac4c9b-9296-51b1-8915-bfe16b114e77")
 	)
-	(text "設計メモ\n・100V(一次側)はこの基板に一切来ない。ZMPT101Bモジュールと AC-ACアダプタが各1段の絶縁。\n・ZMPT101B モジュールは 5V 給電（搭載LM358は3.3Vだと同相入力範囲/出力振幅が足りない）。\n  出力(2.5V中心)を C1 で切り離し、VMID=1.5V に再バイアスして MCP6002 で ×1.5。\n・目標レベル: 100Vrms 入力で モジュール出力 0.50Vrms → ADC 0.75Vrms(1.06Vpk)。\n  ADC 上限 1.5Vpk まで +41%（スウェル 107V は +7%）。モジュールの半固定で合わせる。\n・CH1 = VMID 監視（バイアス健全性の診断用）。CH7 = Pi の 5V 監視\n  （LDO 入力 +5VF を 1/2 に分圧）。CH2-6 は J5（未実装）へ。\n・F1: J2 から外へ出す 5V の PTC（保持 100mA）。\n・音声系: 9VAC公称で 0.43Vrms、無負荷13Vrms+15%でも 0.71Vrms(1.0Vpk)。\n  クランプは BAV99×3（6 段直列）×逆並列を分圧点に。µA 域の導通によるひずみを\n  85°C でも各次 0.05% 以内に抑える（tools/sim.py）。\n・PCM1808 は I2S マスタ（MD1=MD0=H: 256fs、12.288MHz → 48kHz、64BCK/フレーム）。\n  Pi: dtoverlay=ugreen-dabboard,card-name=acmon\n  acmon: -audio-device plughw:CARD=acmon -audio-format S32_LE -audio-rate 48000\n  （S32_LE 以外は Pi 側のフレーム長が 64BCK と合わず、R ch がずれる）\n・JP1: VINR の入力元。既定 1-2 は AC-AC 系統（L/R 同一）。2-3 にすると\n  ZMPT 系統が R ch に入る（acmon -audio-channels 2 -zmpt-source i2s）。\n・PCM1808 のフルスケールは 0.6×VCC。VCC は LDO(U5) で 4.68V に安定化\n  （フルスケール 2.8Vpp）。Pi の 5V が約 4.7V を下回ると LDO が効かず、\n  音声系の振幅が 5V に比例して変わる（CH7 の 5V 監視で分かる）。"
+	(text "設計メモ\n・100V(一次側)はこの基板に一切来ない。\n  ZMPT101B と測定用トランスは電源基板\n  （acmon-pwr）に載り、それぞれ絶縁 1 段。電源基板からは 40 ピンで 5V を受ける。\n・J2 には電源基板の ZMPT101B の負担抵抗 100Ω の両端が来る（GND 基準）。\n  C1 で切り離し、VMID=1.5V に再バイアスして MCP6002 で ×4.4。\n・目標レベル: 100Vrms で J2 0.170Vrms → ADC 0.748Vrms(1.06Vpk)。\n  ADC 上限 1.5Vpk まで +41%（スウェル 107V は +7%）。半固定は無く、-zmpt-cal で校正する。\n・CH1 = VMID 監視（バイアス健全性の診断用）。CH7 = Pi の 5V 監視\n  （LDO 入力 +5VF を 1/2 に分圧）。CH2-6 は J5（未実装）へ。\n・F1: J2 の 1 番に出す 5V の PTC（保持 100mA。電源基板では使わない）。\n・音声系: J3 は電源基板の Block AVB の 9V 巻線（100V で最大約 11.4Vrms の推定）で\n  約 0.54Vrms、14.95Vrms でも 0.71Vrms(1.0Vpk)。クランプは BAV99×3（6 段直列）\n  ×逆並列を分圧点に。µA 域の導通によるひずみを 85°C でも各次 0.05% 以内に抑える。\n・PCM1808 は I2S マスタ（MD1=MD0=H: 256fs、12.288MHz → 48kHz、64BCK/フレーム）。\n  Pi: dtoverlay=ugreen-dabboard,card-name=acmon\n  acmon: -audio-device plughw:CARD=acmon -audio-format S32_LE -audio-rate 48000\n  （S32_LE 以外は Pi 側のフレーム長が 64BCK と合わず、R ch がずれる）\n・JP1: VINR の入力元。既定 1-2 は AC-AC 系統（L/R 同一）。2-3 にすると\n  ZMPT 系統が R ch に入る（acmon -audio-channels 2 -zmpt-source i2s）。\n・PCM1808 のフルスケールは 0.6×VCC。VCC は LDO(U5) で 4.57V に安定化\n  （フルスケール 2.74Vpp）。Pi の 5V が約 4.6V を下回ると LDO が効かず、\n  音声系の振幅が 5V に比例して変わる（CH7 の 5V 監視で分かる）。"
 		(exclude_from_sim no)
-		(at 269.24 182.88 0)
+		(at 269.24 186.69 0)
 		(effects
 			(font
 				(size 1.5 1.5)
 			)
 			(justify left bottom)
 		)
-		(uuid "142094f6-fb67-55ae-a301-5897edee7610")
+		(uuid "a124d350-1345-54e8-b7e5-4f9a3570c72d")
 	)
 	(sheet_instances
 		(path "/"

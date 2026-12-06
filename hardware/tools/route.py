@@ -1,4 +1,7 @@
-"""Freerouting で自動配線し、GND ベタを充填して保存する。
+"""固定配線を引き、Freerouting で自動配線し、GND ベタを充填して保存する。
+
+対象の基板は環境変数 ACMON_BOARD（tools/project.py）で選ぶ。配置データの AUTOROUTE が
+False の基板は、固定配線（PREROUTES）だけで仕上げる。
 
 KiCad 同梱 Python で実行:
   "C:/Program Files/KiCad/10.0/bin/python.exe" route.py [--passes N]
@@ -16,14 +19,14 @@ from pathlib import Path
 
 import gen_pcb
 import kcli
-import pcb_layout as layout
 import pcbnew
+import project
+from project import layout
 
-ROOT = Path(__file__).resolve().parents[1]
 PCB = gen_pcb.PCB
-BUILD = ROOT / "build"
-DSN = BUILD / "acmon-hat.dsn"
-SES = BUILD / "acmon-hat.ses"
+BUILD = project.BUILD
+DSN = BUILD / f"{project.PROJECT}.dsn"
+SES = BUILD / f"{project.PROJECT}.ses"
 JAR = Path(os.environ.get("FREEROUTING_JAR", BUILD / "freerouting.jar"))
 
 STITCH_PITCH = 3.0  # スティッチングビアの格子間隔 mm
@@ -138,6 +141,9 @@ def route(passes: int) -> None:
     runs = plan_preroutes(board)
     strip_board(board)
     print(f"fixed: {preroute(board, runs)} segments")
+    if not layout.AUTOROUTE:
+        pcbnew.SaveBoard(str(PCB), board)
+        return
     BUILD.mkdir(exist_ok=True)
     if SES.exists():
         SES.unlink()
@@ -151,29 +157,21 @@ def route(passes: int) -> None:
     pcbnew.SaveBoard(str(PCB), board)
 
 
-def _seg_dist(p: Point, a: Point, b: Point) -> float:
-    """点 p と線分 ab の距離。"""
-    dx, dy = b[0] - a[0], b[1] - a[1]
-    len2 = dx * dx + dy * dy
-    t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len2 if len2 else 0.0
-    t = max(0.0, min(1.0, t))
-    return ((p[0] - a[0] - t * dx) ** 2 + (p[1] - a[1] - t * dy) ** 2) ** 0.5
-
-
 @dataclass
 class StitchSite:
     """スティッチングビアを置けるかの判定に使う基板の情報。"""
 
     gnd_code: int
-    zones: dict[int, pcbnew.ZONE]
+    zones: list[pcbnew.ZONE]  # GND ベタ
     blocked: list[gen_pcb.Rect] = field(default_factory=list)  # 部品・パッド
     segs: list[tuple[Point, Point, float, int]] = field(default_factory=list)
 
     @classmethod
     def from_board(cls, board: pcbnew.BOARD) -> StitchSite:
         """基板から部品・パッド・配線の位置を集める。"""
-        zones = {z.GetLayer(): z for z in board.Zones()}
-        site = cls(gnd_code=next(z.GetNetCode() for z in zones.values()), zones=zones)
+        gnd_code = gen_pcb.net_code(board, "GND")
+        zones = [z for z in board.Zones() if z.GetNetCode() == gnd_code]
+        site = cls(gnd_code=gnd_code, zones=zones)
         for fp in board.GetFootprints():
             for layer in (pcbnew.F_CrtYd, pcbnew.B_CrtYd):
                 bb = fp.GetCourtyard(layer).BBox()
@@ -196,20 +194,21 @@ class StitchSite:
 
     def allows(self, x: float, y: float) -> bool:
         """(x, y) にビアを置けるか。"""
-        b = layout.BOARD
-        inside_x = b["x0"] + STITCH_EDGE < x < b["x1"] - STITCH_EDGE
-        inside_y = b["y0"] + STITCH_EDGE < y < b["y1"] - STITCH_EDGE
-        if not (inside_x and inside_y):
+        if not gen_pcb.point_in_board(x, y, STITCH_EDGE):
             return False
         if any(r[0] < x < r[2] and r[1] < y < r[3] for r in self.blocked):
             return False
         for a, c, half_width, net in self.segs:
             keep = STITCH_KEEP_GND if net == self.gnd_code else STITCH_KEEP
-            if _seg_dist((x, y), a, c) < half_width + keep:
+            if gen_pcb.seg_dist((x, y), a, c) < half_width + keep:
                 return False
         return all(
-            z.HitTestFilledArea(layer, gen_pcb.pt(x + dx, y + dy))
-            for layer, z in self.zones.items()
+            any(
+                z.HitTestFilledArea(layer, gen_pcb.pt(x + dx, y + dy))
+                for z in self.zones
+                if z.GetLayer() == layer
+            )
+            for layer in (pcbnew.F_Cu, pcbnew.B_Cu)
             for dx, dy in STITCH_PROBES
         )
 
@@ -238,9 +237,9 @@ def stitch_vias(board: pcbnew.BOARD) -> int:
 
 
 def finish() -> int:
-    """GND ベタを追加・充填し、スティッチングビアを打って保存する。"""
+    """ベタを追加・充填し、スティッチングビアを打って保存する。"""
     board = pcbnew.LoadBoard(str(PCB))
-    gen_pcb.gnd_zones(board)
+    gen_pcb.zones(board)
     filler = pcbnew.ZONE_FILLER(board)
     filler.Fill(board.Zones())
     print(f"stitching vias: {stitch_vias(board)}")

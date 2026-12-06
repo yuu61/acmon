@@ -12,6 +12,25 @@
 
 BOARD = {"x0": 100.0, "y0": 44.0, "x1": 165.0, "y1": 100.0, "r": 3.0}
 
+# 基板外形の多角形 [(x, y, 角の R)]。None なら BOARD の角 R 長方形
+OUTLINE = None
+
+# ベタ（ネット, 層, 外形の頂点, 優先度）。HAT は表裏全面の GND
+_ALL = [(100.0, 44.0), (165.0, 44.0), (165.0, 100.0), (100.0, 100.0)]
+ZONES = [("GND", "F.Cu", _ALL, 0), ("GND", "B.Cu", _ALL, 0)]
+# ベタとパッドのつなぎ方（gen_pcb.PAD_CONNECTIONS）。HAT はすべてサーマル
+ZONE_PAD_CONNECTION = "thermal"
+
+# ネットクラス名 → (クリアランス mm, 線幅 mm, ネット)。ローカルラベルのネットは
+# シート名付きの名前で指定する。電源は 0.5mm（Freerouting はピン手前で線幅を半分に
+# 絞るので、既定の 0.25mm のままだと 0.125mm になり最小線幅 0.15mm を下回ることがある）
+NETCLASSES = {
+    "Power": (0.2, 0.5, ("+3V3", "+5V", "GND", "/+5VF", "/+4V7A", "/ZMPT_5V")),
+}
+
+# Freerouting で自動配線する（False なら PREROUTES の固定配線だけ）
+AUTOROUTE = True
+
 # 部品リファレンス → 部品中心の x, y [mm] と回転角 [度]
 PLACE: dict[str, tuple[float, float, float]] = {
     # 機構

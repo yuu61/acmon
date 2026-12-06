@@ -2,18 +2,20 @@
 
   python tools/fab.py
 
+対象の基板は環境変数 ACMON_BOARD（tools/project.py）で選ぶ。<基板> は acmon-hat など。
+
 出力:
-  acmon-hat-gerber.zip   ガーバー + ドリル（基板製造）
-  acmon-hat-bom-jlc.csv  JLC 実装部品の BOM
-                         （Comment, Designator, Footprint, LCSC Part #）
-  acmon-hat-cpl-jlc.csv  JLC 実装部品の座標（Designator, Mid X, Mid Y, Layer, Rotation）
-  acmon-hat-bom-full.csv 手はんだ・外付け品を含む全部品表
-  acmon-hat-sch.pdf      回路図
-  acmon-hat-3d.png       3D 外観（斜め）
-  acmon-hat-3d-top.png   3D 外観（真上。JLC の配置プレビューと見比べる用）
-  acmon-hat-3d-bottom.png 3D 外観（裏面。J1 ソケットと裏面の配線）
-  acmon-hat-layout-top.svg    表面の配線図（銅箔・シルク・レジスト開口）
-  acmon-hat-layout-bottom.svg 裏面の配線図（裏から見た向きなので左右反転）
+  <基板>-gerber.zip   ガーバー + ドリル（基板製造）
+  <基板>-bom-jlc.csv  JLC 実装部品の BOM
+                      （Comment, Designator, Footprint, LCSC Part #）
+  <基板>-cpl-jlc.csv  JLC 実装部品の座標（Designator, Mid X, Mid Y, Layer, Rotation）
+  <基板>-bom-full.csv 手はんだ・外付け品を含む全部品表
+  <基板>-sch.pdf      回路図
+  <基板>-3d.png       3D 外観（斜め）
+  <基板>-3d-top.png   3D 外観（真上。JLC の配置プレビューと見比べる用）
+  <基板>-3d-bottom.png 3D 外観（裏面）
+  <基板>-layout-top.svg    表面の配線図（銅箔・シルク・レジスト開口）
+  <基板>-layout-bottom.svg 裏面の配線図（裏から見た向きなので左右反転）
 CPL の回転角は KiCad の値に ROTATION_OFFSETS の補正を足したもの。補正は資料間で
 食い違うため、JLC の発注画面のプレビューでピン 1 位置を確認すること
 （確認表は hardware/README.md）。
@@ -28,17 +30,20 @@ import shutil
 import sys
 import zipfile
 from collections import defaultdict
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 import kcli
 import netlist
+import project
 from netlist import natural
 
-ROOT = Path(__file__).resolve().parents[1]
-PCB = ROOT / "acmon-hat" / "acmon-hat.kicad_pcb"
-BUILD = ROOT / "build"
-FAB = ROOT / "fab"
-NAME = "acmon-hat"
+if TYPE_CHECKING:
+    from pathlib import Path
+
+PCB = project.PCB
+BUILD = project.BUILD
+FAB = project.FAB
+NAME = project.PROJECT
 GERBER_LAYERS = (
     "F.Cu,B.Cu,F.Paste,B.Paste,F.Silkscreen,B.Silkscreen,F.Mask,B.Mask,Edge.Cuts"
 )
@@ -107,7 +112,7 @@ def _write_csv(path: Path, header: list[str], rows: list[list[str]]) -> None:
 
 def gerbers() -> Path:
     """ガーバーとドリルを書き出して zip にまとめる。"""
-    gdir = BUILD / "gerber"
+    gdir = BUILD / f"{NAME}-gerber"
     shutil.rmtree(gdir, ignore_errors=True)
     gdir.mkdir(parents=True)
     out = ["-o", str(gdir) + "/", str(PCB)]

@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 import kcli
+import project
 import sexpr
 
-ROOT = Path(__file__).resolve().parents[1]
-SCH = ROOT / "acmon-hat" / "acmon-hat.kicad_sch"
-NET = ROOT / "build" / "acmon-hat.net"
+if TYPE_CHECKING:
+    from pathlib import Path
+
+SCH = project.SCH
+NET = project.BUILD / f"{project.PROJECT}.net"
 
 
 @dataclass

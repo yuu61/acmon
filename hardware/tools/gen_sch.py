@@ -17,15 +17,17 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
-import design
+import project
 import sexpr
+from project import design
 from sexpr import Q
 
 KICAD_SYM = Path("C:/Program Files/KiCad/10.0/share/kicad/symbols")
-PROJECT = "acmon-hat"
-OUT = Path(__file__).resolve().parents[1] / "acmon-hat" / f"{PROJECT}.kicad_sch"
-# KiCad 標準に無いシンボルのプロジェクトライブラリ（acmon-hat/sym-lib-table に登録）
-PROJECT_LIBS = {"acmon": OUT.parent / "acmon.kicad_sym"}
+PROJECT = project.PROJECT
+OUT = project.SCH
+# KiCad 標準に無いシンボルのプロジェクトライブラリ
+# （各プロジェクトの sym-lib-table に登録）
+PROJECT_LIBS = {"acmon": project.DIR / "acmon.kicad_sym"}
 NS = uuid.UUID("6b1f6a52-3a0e-4b8f-9d3c-ac0000000001")
 ROOT_UUID = str(uuid.uuid5(NS, "root-sheet"))
 POWER_NETS = {"GND": "power:GND", "+3V3": "power:+3V3", "+5V": "power:+5V"}
@@ -540,7 +542,12 @@ class Sheet:
                 itertools.pairwise(_sorted_bus(kind, pts)),
                 key=lambda s: abs(s[1].x - s[0].x) + abs(s[1].y - s[0].y),
             )
-            if labeled and abs(b.x - a.x) + abs(b.y - a.y) < LABEL_MIN_SEG:
+            # 他のバスと端点を共有しない渡り線は、ラベルが無いとネットから切り離される
+            joined = any(
+                e is q for _, o in buses if o is not pts for q in o for e in pts
+            )
+            short = abs(b.x - a.x) + abs(b.y - a.y) < LABEL_MIN_SEG
+            if labeled and short and joined:
                 continue  # 短い渡り線（同ネットの隣接ピン）にはラベル不要
             labeled = True
             if kind == "h":
@@ -617,9 +624,9 @@ def build() -> list[sexpr.Node]:
         sh.part(p)
     sh.route()
 
-    # 電源フラグ（Pi から供給される 3 電源）
-    for i, net in enumerate(("+5V", "+3V3", "GND")):
-        x, y = (8 + i * 6) * G, 66 * G
+    # 基板の外から供給される電源の電源シンボルと PWR_FLAG
+    for net, gx, gy in design.SUPPLY_FLAGS:
+        x, y = gx * G, gy * G
         if net == "GND":
             sh.pwr_flag(x, y, UP)
             sh.items.append(wire((x, y), (x, y + 2 * G)))
@@ -641,6 +648,8 @@ def build() -> list[sexpr.Node]:
     sh.items.append(text(design.NOTES, nx * G, ny * G, size=1.5))
 
     lib_symbols = ["lib_symbols", *[sh.lib_ids[k] for k in sorted(sh.lib_ids)]]
+    tb = design.TITLE_BLOCK
+    comments = [["comment", i, Q(c)] for i, c in enumerate(tb["comments"], start=1)]
     return [
         "kicad_sch",
         ["version", 20250114],
@@ -650,15 +659,10 @@ def build() -> list[sexpr.Node]:
         ["paper", Q("A3")],
         [
             "title_block",
-            ["title", Q("acmon AC100V 電源品質モニタ HAT")],
-            ["date", Q("2026-12-06")],
-            ["rev", Q("1.0")],
-            [
-                "comment",
-                1,
-                Q("Raspberry Pi 4 / ZMPT101B + MCP3208 / AC-AC → PCM1808 (I2S)"),
-            ],
-            ["comment", 2, Q("一次側(100V)は基板に載せない。SELV のみ。")],
+            ["title", Q(tb["title"])],
+            ["date", Q(tb["date"])],
+            ["rev", Q(tb["rev"])],
+            *comments,
         ],
         lib_symbols,
         *sh.items,

@@ -1,0 +1,27 @@
+(version 1)
+
+# 一次側（AC100V: ネットクラス Mains）と、それ以外（5V 系・測定系の二次・Pi の信号・
+# 未接続のパッド）の銅箔の距離。6mm は Mean Well の取付けマニュアルの IRM 下面の
+# 絶縁距離 5mm に余裕を足した値で、ZMPT101B のピン間（一次-二次のパッド端 7.8mm）
+# より小さい。規格の値ではない（設計上の目標）。
+(rule "mains_to_secondary"
+  (condition "A.NetClass == 'Mains' && B.NetClass != 'Mains' && !(B.Parent == 'T1' && (B.Pad_Number == '4' || B.Pad_Number == '5'))")
+  (constraint clearance (min 6mm)))
+
+# T1 の未使用の一次巻線（4-5）は無接続でも 100V が誘起される充電部として扱う
+# （一次側との距離は Mains の 2.0mm、二次側との距離は 6mm）
+(rule "T1_unused_primary"
+  (condition "A.Parent == 'T1' && (A.Pad_Number == '4' || A.Pad_Number == '5') && B.NetClass != 'Mains' && !(B.Parent == 'T1' && (B.Pad_Number == '4' || B.Pad_Number == '5'))")
+  (constraint clearance (min 6mm)))
+
+# 取付穴（金属のスペーサ・ねじを使われた場合も二次側として扱う）と一次側の銅箔。
+# 穴の縁から 7.5mm = スペーサの外接円の半径の余裕 1.5mm + 6mm
+(rule "mains_to_holes"
+  (condition "A.NetClass == 'Mains' && B.Type == 'Pad' && !B.isPlated()")
+  (constraint hole_clearance (min 7.5mm)))
+
+# J1（40 ピンソケット）の GND は裏面ベタに接続する THT ピン。ピン間を線が通るため
+# スポークが 1 本になる箇所があるので 1 本で許容する
+(rule "J1_GND_spokes"
+  (condition "A.Parent == 'J1'")
+  (constraint min_resolved_spokes 1))

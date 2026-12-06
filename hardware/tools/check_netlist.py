@@ -1,4 +1,4 @@
-"""回路図のネットリストが expected_nets.EXPECTED と完全一致するか検査する。
+"""回路図のネットリストが期待ネット表（project.expected）と完全一致するか検査する。
 
 kicad-cli でネットリストを書き出して比較し、一致しなければ差分を表示して終了コード 1。
 """
@@ -8,7 +8,9 @@ from __future__ import annotations
 import sys
 
 import netlist
-from expected_nets import EXPECTED, J1_UNUSED, OTHER_UNUSED
+from project import expected
+
+EXPECTED = expected.EXPECTED
 
 
 def actual_nets() -> dict[str, set[str]]:
@@ -48,7 +50,7 @@ def main() -> int:
     ok = compare_named(named)
 
     unc_pins = {p for v in unconnected.values() for p in v}
-    exp_unc = {f"J1.{p}" for p in J1_UNUSED} | OTHER_UNUSED
+    exp_unc = expected.UNCONNECTED
     if unc_pins != exp_unc:
         print("[未接続ピン不一致]")
         print(f"   不足: {sorted(exp_unc - unc_pins)}")

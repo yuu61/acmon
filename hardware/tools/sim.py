@@ -14,8 +14,11 @@
   取り込み 1.5 クロック）
 - BAV99（1N4148 相当 2 個直列）: 1 個ずつ 1N4148W のモデル（VF の表・図と突き合わせる
   項目つき）。中点のピン 3 は基板では使わないので内部の節点にする
-- ZMPT101B モジュール / AC-AC アダプタ: 理想の正弦波源（モジュールの出力は
-  5V の半分を中心とする。販売ページの記述で、モジュールの回路は未確認）
+- ZMPT101B（電源基板 design_pwr.py）: 一次電流 = 系統電圧 / 直列抵抗（R1 + R2）が
+  巻数比 1:1 で二次へ流れ、負担抵抗（R3）に電圧を作る。その等価回路（正弦波源 +
+  直列の負担抵抗）。一次巻線の抵抗、比誤差・位相誤差、励磁電流は入れない
+  （-zmpt-cal で校正する分）
+- 9VAC（電源基板の測定用トランス Block AVB の二次）: 理想の正弦波源
 
 使い方: python sim.py   （結果の表を出し、不合格があれば終了コード 1）
 """
@@ -29,6 +32,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 import design
+import design_pwr
 import spice
 
 if TYPE_CHECKING:
@@ -38,7 +42,7 @@ if TYPE_CHECKING:
 # 電源と IC のモデル
 # ---------------------------------------------------------------------------
 V3V3 = 3.3
-V5 = 5.05  # Pi の 5V（通常 5.0〜5.1 V）
+V5 = 5.05  # 40 ピンの 5V（電源基板の IRM-20-5 は 5 V ±2.5%）
 VREF = 3.0  # REF2030
 LDO_VFB = 0.55  # TLV758P の FB 電圧
 OPAMP_GBW = 1e6
@@ -89,20 +93,21 @@ SUPPLY_DIVIDER = 2.0
 
 # 設計の目標（design.py のメモ・README の値）
 LINE_V = 100.0
-MODULE_VRMS = 0.5  # 100 V で モジュール出力 0.50 Vrms
-PER_VOLT = (
-    MODULE_VRMS * math.sqrt(2) / LINE_V
-)  # 系統 1 V あたりのモジュール出力の尖頭値
-ZMPT_GAIN = 1.5
+ZMPT_GAIN = 4.4  # 1 + 68k/20k
+# ZMPT101B（Zeming のデータシート）: 定格の入出力電流 2 mA、直線性 0.2% 以内は
+# 定格の 20〜120%（いずれも負担抵抗 100 Ω のとき）
+ZMPT_RATED = 2e-3
+ZMPT_LINEAR = (0.2, 1.2)
 PI_UNDERVOLT = 4.63  # Pi の低電圧警告
-LM358_DROP = 1.5  # TI LM358 の出力は VS = 5 V・RL >= 2 kΩ で正側電源から 1.5 V まで
-# (Vrms, 設計メモの AUDIO_OUT（C14 の後ろ）のレベル)
+# (Vrms, 設計メモの AUDIO_OUT（C14 の後ろ）のレベル)。9 V は巻線の定格。
+# 上限の 13 V × 1.15 は前の版（AC-AC アダプタ、無負荷 13 V 程度）のもので、
+# Block AVB の推定（100 V で最大約 11.4 V、系統 +15% で 13.1 V）はその内側
 ACAC_INPUTS = ((9.0, 0.43), (13.0, None), (13.0 * 1.15, 0.71))
 LEVEL_NET = "AUDIO_OUT"
 TEMPS = (25.0, 40.0, 60.0, 85.0)  # 40 °C 以上はケースに入れた Pi の上を想定
-SPI_MAX_V = 141.0
-I2S_MAX_V = 135.0
-I2S_CAL = 190.0
+SPI_MAX_V = 140.0
+I2S_MAX_V = 132.0
+I2S_CAL = 187.0
 HARMONICS = 15  # acmon の THD は 2〜15 次
 
 # 合否の基準（走らせる前に決めた値）
@@ -114,7 +119,7 @@ GAIN_TOL = 0.01
 LIMIT_TOL = 0.02
 KICK_LIMIT = 0.05e-2
 DIP_MUST = 2e-3  # README の「数 ms の落ち込みも数えられる」
-# サージ: AC-AC アダプタの二次に入る想定のパルス（立ち上がり 1 µs・立ち下がり 10 µs・
+# サージ: J3（9VAC 入力）に入る想定のパルス（立ち上がり 1 µs・立ち下がり 10 µs・
 # 幅 50 µs）。±300 V で判定し、±1000 V は参考（ダイオードの電流が VF 表の範囲
 # 150 mA を超え、モデルの外挿になる）。電源あり（Pi 動作中）と無し（Pi 停止中）の両方
 SURGE_V = 300.0
@@ -188,6 +193,30 @@ def part(ref: str, unit: int = 1) -> design.Part:
             return p
     msg = f"部品が無い: {ref}"
     raise KeyError(msg)
+
+
+def pwr_ohms(ref: str) -> float:
+    """電源基板（design_pwr.py）の抵抗の値。"""
+    for p in design_pwr.PARTS:
+        if p.ref == ref and p.lib_id == "Device:R":
+            return num(p.value)
+    msg = f"電源基板に抵抗が無い: {ref}"
+    raise KeyError(msg)
+
+
+def zmpt_series() -> float:
+    """ZMPT101B の一次側の直列抵抗（L 側と N 側の 1 本ずつ）。"""
+    return pwr_ohms("R1") + pwr_ohms("R2")
+
+
+def zmpt_vrms(line_v: float = LINE_V) -> float:
+    """系統 line_v [Vrms] のときの負担抵抗の両端の電圧（HAT の J2 に来る）。"""
+    return line_v / zmpt_series() * pwr_ohms("R3")
+
+
+def per_volt() -> float:
+    """系統 1 V（実効値）あたりの J2 の電圧の尖頭値。"""
+    return zmpt_vrms(1.0) * math.sqrt(2)
 
 
 def find(lib_id: str) -> design.Part:
@@ -359,12 +388,12 @@ def board(bench: Bench, stimulus: Sequence[str]) -> list[str]:
 
 
 def zmpt_out() -> str:
-    """ZMPT101B モジュールの出力が来るネット（J2 の 2 番ピン）。"""
+    """電源基板の ZMPT101B の負担抵抗の電圧が来るネット（J2 の 2 番ピン）。"""
     return part("J2").pins["2"]
 
 
 def acac_in() -> str:
-    """AC-AC アダプタの二次が来るネット（J3 の 1 番ピン）。"""
+    """9VAC（電源基板の測定用トランスの二次）が来るネット（J3 の 1 番ピン）。"""
     return part("J3").pins["1"]
 
 
@@ -444,7 +473,7 @@ def diode_checks(ng: spice.Ngspice) -> list[Result]:
 
 
 def acac_stim(vrms: float, f0: float) -> str:
-    """AC-AC アダプタの二次（理想の正弦波）。"""
+    """測定用トランスの二次（理想の正弦波）。"""
     return (
         f"{SOURCE} {node(acac_in())} 0 DC 0 AC 1 SIN(0 {vrms * math.sqrt(2):.6g} {f0})"
     )
@@ -519,16 +548,19 @@ def flat_checks(ng: spice.Ngspice) -> list[Result]:
     return out
 
 
-def zmpt_stim(f0: float) -> str:
-    """モジュールの出力（5V の半分を中心とする正弦波）。"""
-    return f"{SOURCE} {node(zmpt_out())} 0 DC {V5 / 2} AC 1 SIN({V5 / 2} 0.1 {f0})"
+def zmpt_stim() -> list[str]:
+    """電源基板の ZMPT101B（交流解析の振幅 1 V の源 + 直列の負担抵抗。直流は 0 V）。"""
+    return [
+        f"{SOURCE} zmpt_emf 0 DC 0 AC 1",
+        f"RBURDEN zmpt_emf {node(zmpt_out())} {pwr_ohms('R3'):.6g}",
+    ]
 
 
 def ac_gain(
     ng: spice.Ngspice, bench: Bench, probes: Sequence[str], f0: float
 ) -> list[complex]:
-    """モジュール出力から各 probe までの利得（複素数）。"""
-    ng.load(board(bench, [zmpt_stim(f0)]))
+    """ZMPT101B の負担抵抗の電圧（無負荷）から各 probe までの利得（複素数）。"""
+    ng.load(board(bench, zmpt_stim()))
     ng.command(f"ac lin 1 {f0} {f0}")
     return [ng.phasor(p)[0] for p in probes]
 
@@ -544,7 +576,7 @@ VCM_RANGE = f"{-OPAMP_VCM_MARGIN:.1f}〜{V3V3 + OPAMP_VCM_MARGIN:.1f} V"
 def zmpt_dc(ng: spice.Ngspice) -> tuple[float, list[Result]]:
     """ZMPT 系統の直流の動作点（ADC CH0 の電圧と結果）。"""
     pins = find("Analog_ADC:MCP3208").pins
-    ng.load(board(Bench(), [zmpt_stim(60.0)]))
+    ng.load(board(Bench(), zmpt_stim()))
     ng.command("op")
     dc0, dc1 = ng.scalar(node(pins["CH0"])), ng.scalar(node(pins["CH1"]))
     ok = max(abs(dc0 - VREF / 2), abs(dc1 - VREF / 2)) <= ADC_LSB
@@ -562,11 +594,13 @@ def zmpt_ac(ng: spice.Ngspice, dc0: float, f0: float) -> list[Result]:
     (g_i2s,) = ac_gain(ng, Bench(jp1="23"), (vinr,), f0)
     fs_pk = PCM_FS_PP * ldo_out() / 2
     # 上限は ADC の上端（VREF）と OP アンプの出力の下端の近い方
-    spi_max = min(VREF - dc0, dc0 - OPAMP_SWING) / (abs(g_spi) * PER_VOLT)
-    i2s_max = fs_pk / (abs(g_i2s) * PER_VOLT)
-    cal = LINE_V / (abs(g_i2s) * MODULE_VRMS / fs_pk)
+    spi_max = min(VREF - dc0, dc0 - OPAMP_SWING) / (abs(g_spi) * per_volt())
+    i2s_max = fs_pk / (abs(g_i2s) * per_volt())
+    cal = LINE_V / (abs(g_i2s) * zmpt_vrms() / fs_pk)
     ph = math.degrees(math.atan2(g_spi.imag, g_spi.real))
-    swing = abs(g_inp) * spi_max * PER_VOLT  # 上限電圧のときの U3A の + 入力の振幅
+    swing = abs(g_inp) * spi_max * per_volt()  # 上限電圧のときの U3A の + 入力の振幅
+    primary = spi_max / zmpt_series()  # 上限電圧のときの ZMPT101B の一次電流
+    lin_lo, lin_hi = (ZMPT_RATED * k for k in ZMPT_LINEAR)
     return [
         Result(
             f"ZMPT → ADC CH0 の利得 {f0:g} Hz",
@@ -598,19 +632,24 @@ def zmpt_ac(ng: spice.Ngspice, dc0: float, f0: float) -> list[Result]:
             VCM_RANGE,
             in_range(VREF / 2 - swing, VREF / 2 + swing),
         ),
+        Result(
+            f"ZMPT101B の一次電流（SPI の上限電圧のとき）{f0:g} Hz",
+            f"{primary * 1e3:.2f} mA",
+            f"<= {lin_hi * 1e3:.1f} mA（直線性の規定 {lin_lo * 1e3:.1f}〜"
+            f"{lin_hi * 1e3:.1f} mA の上端）",
+            primary <= lin_hi,
+        ),
     ]
 
 
 def zmpt_checks(ng: spice.Ngspice) -> list[Result]:
-    """ZMPT 系統: 直流の動作点、利得、上限電圧、I2S の係数、モジュールの飽和。"""
+    """ZMPT 系統: 直流の動作点、利得、上限電圧、I2S の係数、ZMPT101B の一次電流。"""
     dc0, out = zmpt_dc(ng)
     for f0 in (50.0, 60.0):
         out += zmpt_ac(ng, dc0, f0)
-    for v5 in (V5, SUPPLY_MIN, PI_UNDERVOLT):
-        line = (v5 / 2 - LM358_DROP) / PER_VOLT
-        item = f"モジュール（LM358）が飽和する電圧（5V = {v5} V）"
-        limit = f"仮定: 出力の中心 = 5V/2、上端 = 5V - {LM358_DROP} V"
-        out.append(Result(item, f"{line:.0f} V", limit, None))
+    lo = ZMPT_RATED * ZMPT_LINEAR[0] * zmpt_series()
+    item = "ZMPT101B の直線性が規定される下限の系統電圧（定格の 20%）"
+    out.append(Result(item, f"{lo:.0f} V", "", None))
     return out
 
 
@@ -625,9 +664,8 @@ def settle_time(t: Sequence[float], v: Sequence[float], tol: float) -> float:
 
 def startup_checks(ng: spice.Ngspice) -> list[Result]:
     """電源投入から ADC CH0 / CH1 の直流が落ち着くまで。"""
-    stim = f"{SOURCE} {node(zmpt_out())} 0 PWL(0 0 1m {V5 / 2})"
     bench = Bench(ramp=True)
-    ng.load(board(bench, [stim]))
+    ng.load(board(bench, zmpt_stim()))
     ng.command("tran 1m 4 0 1m")
     t = ng.real("time")
     pins = find("Analog_ADC:MCP3208").pins
@@ -679,7 +717,7 @@ def kick_ratio(ng: spice.Ngspice, vnow: float, vres: float) -> float:
 def rms_with_kick(k: float, residue: Callable[[int, list[float]], float]) -> float:
     """1 窓ぶんの CH0 を取り込み誤差つきで作り、直流を除いた RMS を返す。"""
     n = round(ZMPT_WINDOW * ZMPT_RATE)
-    amp = ZMPT_GAIN * MODULE_VRMS * math.sqrt(2)
+    amp = ZMPT_GAIN * zmpt_vrms() * math.sqrt(2)
     v = [VREF / 2 + amp * math.sin(2 * math.pi * 60 * i / ZMPT_RATE) for i in range(n)]
     s = [x + k * (residue(i, v) - x) for i, x in enumerate(v)]
     mean = sum(s) / n
@@ -689,7 +727,7 @@ def rms_with_kick(k: float, residue: Callable[[int, list[float]], float]) -> flo
 def kick_checks(ng: spice.Ngspice) -> list[Result]:
     """MCP3208 の取り込み: CH7（5V 監視）の次に CH0 を読むときの誤差。"""
     ch7 = V5 / SUPPLY_DIVIDER
-    amp = ZMPT_GAIN * MODULE_VRMS * math.sqrt(2)  # 100 V のときの CH0 の振幅
+    amp = ZMPT_GAIN * zmpt_vrms() * math.sqrt(2)  # 100 V のときの CH0 の振幅
     lo, hi = VREF / 2 - amp, VREF / 2 + amp
     k = max(
         kick_ratio(ng, vn, vr) for vn in (lo, VREF / 2, hi) for vr in (0.0, ch7, VREF)

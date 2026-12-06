@@ -1,0 +1,4 @@
+(fp_lib_table
+	(version 7)
+	(lib (name "acmon") (type "KiCad") (uri "${KIPRJMOD}/acmon.pretty") (options "") (descr "acmon 電源基板専用フットプリント"))
+)
