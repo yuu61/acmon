@@ -15,6 +15,8 @@ ZMPT101B モジュール → MCP3208 系統と、AC-AC アダプタ → 音声 A
 | `fab/acmon-hat-cpl-jlc.csv` | JLC 実装部品の座標（Designator / Mid X / Mid Y / Layer / Rotation） |
 | `fab/acmon-hat-bom-full.csv` | 手はんだ部品・テストポイントを含む全部品表 |
 | `fab/acmon-hat-sch.pdf` | 回路図 |
+| `fab/acmon-hat-3d.png` / `-3d-top.png` / `-3d-bottom.png` | 3D 外観（斜め / 真上 / 裏面） |
+| `fab/acmon-hat-layout-top.svg` / `-layout-bottom.svg` | 配線図（表面 / 裏面。裏面は裏から見た向き） |
 | `acmon-hat/` | KiCad 10 プロジェクト（回路図・基板・設計ルール） |
 | `acmon-hat/acmon.kicad_sym` | KiCad 標準に無いシンボル（PCM1808、Vref ピンを power_out にした REF2030）。`sym-lib-table` で登録。生成物ではなく手で保守する |
 | `tools/` | 上記をすべて生成するスクリプト（回路の正は `tools/design.py`） |
@@ -77,6 +79,9 @@ CPL の回転角は KiCad の値に、一般的な補正（SOIC・TSSOP +270°�
 [Fabrication-Toolkit の transformations.csv](https://github.com/bennymeg/Fabrication-Toolkit/blob/master/plugins/transformations.csv)）
 を足したもの。補正値は資料によって食い違う（例: kicad-jlcpcb-tools の例示では SOT-23 が -90°）ため、
 **プレビューでの目視が最終判断**。基板を部品面から見て（J1 の 40 ピンが上辺）次を確認する。
+真上から見た 3D（`fab/acmon-hat-3d-top.png`、下図）がプレビューと同じ向きなので、見比べるとよい。
+
+![真上から見た 3D](fab/acmon-hat-3d-top.png)
 
 | 部品 | 正しい向き |
 |---|---|
@@ -104,6 +109,8 @@ DC プラグを切るか DC ジャック変換で 2 線にして J3 へ）。USB
 （音声系は基板上の PCM1808 で取り込む）。
 
 ### 機構上の注意
+
+![裏面の 3D](fab/acmon-hat-3d-bottom.png)
 
 - テンプレートにあった DSI（ディスプレイ）・CSI（カメラ）フレキの切り欠きは廃止した。J3 が DSI 用
   切り欠きの位置にあるため、**このHATを付けると DSI/CSI フレキは通せない**。
@@ -211,7 +218,13 @@ python tools/build.py --no-route # 配線済み基板のまま検査と発注フ
 - Windows でドキュメントフォルダのパスに日本語が入っていると kicad-cli が異常終了するため、
   `tools/kcli.py` が `KICAD_DOCUMENTS_HOME` を `build/kicad_docs` に向けて回避している。
 
-自動配線の結果は実行環境によって変わり得る。再配線したら DRC だけでなく配線の目視確認もやり直すこと。
+自動配線の結果は実行環境によって変わり得る。再配線したら DRC だけでなく配線の目視確認もやり直すこと
+（下の配線図 `fab/acmon-hat-layout-top.svg` / `-layout-bottom.svg` も再生成される）。
+
+| 表面 | 裏面（裏から見た向き） |
+|---|---|
+| ![表面の配線図](fab/acmon-hat-layout-top.svg) | ![裏面の配線図](fab/acmon-hat-layout-bottom.svg) |
+
 現在の `fab/` は 2026-12-06 の一括実行（配線 466 本・ビア 159 個、うち GND スティッチ 121 個）の出力。
 
 回路を変えるときは `tools/design.py`（部品・接続）と `tools/expected_nets.py`（データシートから起こした
