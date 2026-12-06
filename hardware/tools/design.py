@@ -20,7 +20,7 @@ FP_R0603 = "Resistor_SMD:R_0603_1608Metric"
 FP_R1206 = "Resistor_SMD:R_1206_3216Metric"
 FP_C0603 = "Capacitor_SMD:C_0603_1608Metric"
 FP_C0805 = "Capacitor_SMD:C_0805_2012Metric"
-FP_SOD123 = "Diode_SMD:D_SOD-123"
+FP_SOT23 = "Package_TO_SOT_SMD:SOT-23"
 FP_TP = "TestPoint:TestPoint_Pad_D1.5mm"
 
 
@@ -125,22 +125,25 @@ def cap(ref: str, value: str, at: Pos, nets: Nets, *, fp: str = FP_C0603) -> Par
     )
 
 
-def diode(ref: str, at: Pos, nets: Nets) -> Part:
-    """1N4148W を追加する。nets は (カソード, アノード) のネット。"""
+def dual_diode(ref: str, at: Pos, nets: Nets) -> Part:
+    """BAV99（2 個直列）を追加する。nets は (アノード端, カソード端) のネット。
+
+    ピン 1 = 一方のダイオードのアノード、2 = もう一方のカソード、3 = 中点（使わない）。
+    """
     x, y, rot = at
     return add(
         Part(
             ref,
-            "Diode:1N4148W",
-            "1N4148W",
-            FP_SOD123,
+            "Diode:BAV99",
+            "BAV99",
+            FP_SOT23,
             x,
             y,
             rot,
-            {"1": nets[0], "2": nets[1]},
-            lcsc="C81598",
-            mpn="1N4148W",
-            desc="75V 150mA スイッチングダイオード SOD-123",
+            {"1": nets[0], "2": nets[1], "3": None},
+            lcsc="C2500",
+            mpn="BAV99,215",
+            desc="スイッチングダイオード 2 個直列 100V 215mA SOT-23（1N4148 相当）",
         ),
     )
 
@@ -437,17 +440,23 @@ add(
 # Rtop: 13Vrms 時 77mW、さらに +15% で 102mW（定格 250mW）。1206 の Basic 部品
 res("R9", "2k", (22, 86, 90), ("AC_IN", "AC_DIV"), fp=FP_R1206)
 res("R10", "100", (27, 87.5, 0), ("AC_DIV", "GND"))  # Rbottom
-cap("C14", "4.7u", (32, 86, 90), ("AC_DIV", "AUDIO_OUT"), fp=FP_C0805)  # AC 結合
-res("R11", "100k", (37, 87.5, 0), ("AUDIO_OUT", "GND"))  # 結合後ノードの DC ブリーダ
-# 正側クランプ（3段直列）: AUDIO_OUT → D1 → D2 → D3 → GND
-diode("D1", (42, 87.5, 90), ("CLAMP_P1", "AUDIO_OUT"))
-diode("D2", (42, 92.5, 90), ("CLAMP_P2", "CLAMP_P1"))
-diode("D3", (42, 97.5, 90), ("GND", "CLAMP_P2"))
-# 負側クランプ（3段直列）: GND → D4 → D5 → D6 → AUDIO_OUT
-diode("D6", (48, 87.5, 270), ("AUDIO_OUT", "CLAMP_N2"))
-diode("D5", (48, 92.5, 270), ("CLAMP_N2", "CLAMP_N1"))
-diode("D4", (48, 97.5, 270), ("CLAMP_N1", "GND"))
-tp("TP5", (54, 86), "AUDIO_OUT")
+# 過電圧クランプ: BAV99（1N4148 相当 2 個直列）×3 で 6 段直列、それを逆並列に 2 組。
+# 分圧点 AC_DIV（C14 の前）に置く。通常の振幅（無負荷 13Vrms の +15% で 1.0Vpk、1 段
+# 0.17V）でもダイオードは µA 域で流れ、温度が上がると波形の頭を削って 3 次高調波を
+# 足す（tools/sim.py）。段数を増やし、C14 の後ろより信号源インピーダンスの低い分圧点
+# （R9‖R10 = 95Ω）に置いて、85°C・ばらつき込みでも各次 0.05% 以内にした。
+# サージは 6 段でも PCM1808 の入力電流を定格 10mA 以内に抑える（±300V で 6mA 程度）
+# 正側: AC_DIV → D1 → D2 → D3 → GND
+dual_diode("D1", (33, 89, 270), ("AC_DIV", "CLAMP_P1"))
+dual_diode("D2", (33, 97, 270), ("CLAMP_P1", "CLAMP_P2"))
+dual_diode("D3", (33, 105, 270), ("CLAMP_P2", "GND"))
+# 負側: GND → D4 → D5 → D6 → AC_DIV
+dual_diode("D6", (42, 89, 90), ("CLAMP_N2", "AC_DIV"))
+dual_diode("D5", (42, 97, 90), ("CLAMP_N1", "CLAMP_N2"))
+dual_diode("D4", (42, 105, 90), ("GND", "CLAMP_N1"))
+cap("C14", "4.7u", (47, 86, 90), ("AC_DIV", "AUDIO_OUT"), fp=FP_C0805)  # AC 結合
+res("R11", "100k", (51, 87.5, 0), ("AUDIO_OUT", "GND"))  # 結合後ノードの DC ブリーダ
+tp("TP5", (55, 86), "AUDIO_OUT")
 # 1k: Pi 停止中（PCM1808 無給電）に入力保護ダイオードへ流れる電流を 1mA 程度に制限。
 # 10n と合わせて fc≈16kHz の前段フィルタ（データシート推奨範囲 100Ω/10nF〜1k/1nF）
 res("R13", "1k", (58, 86, 90), ("AUDIO_OUT", "AUD_FILT"))
@@ -630,7 +639,8 @@ NOTES = (
     "  （LDO 入力 +5VF を 1/2 に分圧）。CH2-6 は J5（未実装）へ。\n"
     "・F1: J2 から外へ出す 5V の PTC（保持 100mA）。\n"
     "・音声系: 9VAC公称で 0.43Vrms、無負荷13Vrms+15%でも 0.71Vrms(1.0Vpk)。\n"
-    "  クランプは 1N4148W 3段直列×逆並列（通常レベルで導通させない）。\n"
+    "  クランプは BAV99×3（6 段直列）×逆並列を分圧点に。µA 域の導通によるひずみを\n"
+    "  85°C でも各次 0.05% 以内に抑える（tools/sim.py）。\n"
     "・PCM1808 は I2S マスタ（MD1=MD0=H: 256fs、12.288MHz → 48kHz、64BCK/フレーム）。\n"
     "  Pi: dtoverlay=ugreen-dabboard,card-name=acmon\n"
     "  acmon: -audio-device plughw:CARD=acmon -audio-format S32_LE -audio-rate 48000\n"

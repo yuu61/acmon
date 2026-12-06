@@ -37,6 +37,8 @@ EPS = 1e-3
 RIGHT, UP, LEFT, DOWN = 0, 90, 180, 270
 MIN_BUS_PINS = 2  # バスにまとめる最小のピン数
 TWO_TERMINAL_PINS = 2  # 抵抗・コンデンサ・ダイオードなど 2 端子部品のピン数
+# ピン 1-2 が一直線に並ぶ 3 ピン部品（直列 2 個。ピン 3 は中点）
+SERIES_PAIRS = {"Diode:BAV99"}
 POWER_BUS_MAX_SEG = 10.16  # 電源ピンを線で束ねる最大間隔 mm
 LABEL_MIN_SEG = 5.0  # これより短い渡り線にはラベルを付けない mm
 
@@ -475,16 +477,23 @@ class Sheet:
         # プロパティ配置。KiCad はフィールド角度にシンボル回転を加えて描くので、
         # 常に水平で読めるよう格納角度は -rot とし、2 端子部品は中央揃えにする。
         fang = 90 if p.rot in {90, 270} else 0
-        two_pin = len(pins) == TWO_TERMINAL_PINS and p.lib_id.startswith(
-            ("Device:", "Diode:")
+        inline = p.lib_id in SERIES_PAIRS or (
+            len(pins) == TWO_TERMINAL_PINS
+            and p.lib_id.startswith(("Device:", "Diode:"))
         )
-        if two_pin:
-            g = [pin_geom(q, (sx, sy, p.rot), mirror=p.mirror) for q in pins]
-            if abs(g[0][0] - g[1][0]) < EPS:  # 縦置き → 右側
-                rpos, vpos = (sx + 4.445, sy - 1.27), (sx + 4.445, sy + 1.27)
+        if inline:
+            g = {
+                q["number"]: pin_geom(q, (sx, sy, p.rot), mirror=p.mirror) for q in pins
+            }
+            rj = vj = None
+            if abs(g["1"][0] - g["2"][0]) < EPS:  # 縦置き → 右側
+                # 中点のピンが右に出ている場合は左側（中央揃えのまま文字幅ぶん離す。
+                # 回転したシンボルでは KiCad が揃えの左右を入れ替えて描くため）
+                right = "3" in g and g["3"][0] > sx
+                fx = sx - 7.62 if right else sx + 4.445
+                rpos, vpos = (fx, sy - 1.27), (fx, sy + 1.27)
             else:  # 横置き → 上下
                 rpos, vpos = (sx, sy - 2.54), (sx, sy + 2.54)
-            rj = vj = None
         else:
             rpos, rj = _lib_field(flat, "Reference", (sx, sy), mirror=p.mirror)
             vpos, vj = _lib_field(flat, "Value", (sx, sy), mirror=p.mirror)

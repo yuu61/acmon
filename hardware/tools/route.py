@@ -8,6 +8,7 @@ Freerouting の jar は環境変数 FREEROUTING_JAR か hardware/build/freerouti
 from __future__ import annotations
 
 import argparse
+import itertools
 import os
 import sys
 from dataclasses import dataclass, field
@@ -48,6 +49,76 @@ def strip_board(board: pcbnew.BOARD) -> None:
         board.Remove(t)
 
 
+@dataclass
+class Run:
+    """固定配線の 1 区間（同じ層の折れ線）。via は始点にビアを置くか。"""
+
+    net: int
+    layer: int
+    width: int
+    points: list[tuple[int, int]]
+    via: bool
+
+
+def _xy(board: pcbnew.BOARD, p: str | Point) -> tuple[int, int]:
+    """固定配線の点（"参照.ピン" はパッドの中心）を内部単位で。"""
+    if isinstance(p, str):
+        ref, pin = p.split(".")
+        v = board.FindFootprintByReference(ref).FindPadByNumber(pin).GetPosition()
+        return v.x, v.y
+    return pcbnew.FromMM(p[0]), pcbnew.FromMM(p[1])
+
+
+def _net_code(board: pcbnew.BOARD, net: str) -> int:
+    """ネット名の番号（BOARD の名前引きは SWIG で壊れることがあるのでパッドから）。"""
+    for fp in board.GetFootprints():
+        for pad in fp.Pads():
+            if pad.GetNetname() == net:
+                return pad.GetNetCode()
+    msg = f"ネットが無い: {net}"
+    raise KeyError(msg)
+
+
+def plan_preroutes(board: pcbnew.BOARD) -> list[Run]:
+    """layout.PREROUTES を区間の並びにする。
+
+    strip_board の前に呼ぶ（後で部品を読むと KiCad 10 の SWIG が落ちる）。
+    """
+    runs = []
+    for net, width, parts in layout.PREROUTES:
+        code = _net_code(board, net)
+        for i, (layer, points) in enumerate(parts):
+            xy = [_xy(board, p) for p in points]
+            lid = board.GetLayerID(layer)
+            runs.append(Run(code, lid, pcbnew.FromMM(width), xy, via=i > 0))
+    return runs
+
+
+def preroute(board: pcbnew.BOARD, runs: list[Run]) -> int:
+    """固定配線をロックした配線とビアで引き、線分の数を返す（自動配線は動かさない）。"""
+    n = 0
+    for r in runs:
+        if r.via:
+            v = pcbnew.PCB_VIA(board)
+            v.SetPosition(pcbnew.VECTOR2I(*r.points[0]))
+            v.SetWidth(pcbnew.F_Cu, pcbnew.FromMM(VIA_DIAMETER))
+            v.SetDrill(pcbnew.FromMM(VIA_DRILL))
+            v.SetNetCode(r.net)
+            gen_pcb.set_flag(v.SetLocked, value=True)
+            board.Add(v)
+        for a, b in itertools.pairwise(r.points):
+            t = pcbnew.PCB_TRACK(board)
+            t.SetStart(pcbnew.VECTOR2I(*a))
+            t.SetEnd(pcbnew.VECTOR2I(*b))
+            t.SetWidth(r.width)
+            t.SetLayer(r.layer)
+            t.SetNetCode(r.net)
+            gen_pcb.set_flag(t.SetLocked, value=True)
+            board.Add(t)
+            n += 1
+    return n
+
+
 def freeroute(passes: int) -> None:
     """DSN を Freerouting で配線して SES を書き出す。"""
     cmd = ["java", "-jar", str(JAR), "-de", str(DSN), "-do", str(SES)]
@@ -64,7 +135,9 @@ def freeroute(passes: int) -> None:
 def route(passes: int) -> None:
     """基板を DSN に書き出して自動配線し、結果を取り込んで保存する。"""
     board = pcbnew.LoadBoard(str(PCB))
+    runs = plan_preroutes(board)
     strip_board(board)
+    print(f"fixed: {preroute(board, runs)} segments")
     BUILD.mkdir(exist_ok=True)
     if SES.exists():
         SES.unlink()

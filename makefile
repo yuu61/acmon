@@ -4,7 +4,7 @@
 #   make help     ターゲット一覧
 #
 # GNU Make と POSIX sh が前提（Windows は MSYS2 の make を PowerShell から実行する）。
-# 基板データ（hw / hw-route）は hardware/makefile に任せる。KiCad 10 が入った Windows でのみ動く。
+# 基板データ（hw / hw-route / hw-sim）は hardware/makefile に任せる。KiCad 10 が入った Windows でのみ動く。
 
 GO            ?= go
 GOLANGCI_LINT ?= golangci-lint
@@ -21,7 +21,7 @@ PKG      := ./cmd/acmon
 RELEASE  := -trimpath -ldflags="-s -w"
 
 .DEFAULT_GOAL := all
-.PHONY: all help build pi pi32 test lint lint-go lint-py fmt tidy hw hw-route clean
+.PHONY: all help build pi pi32 test lint lint-go lint-py fmt tidy hw hw-route hw-sim clean
 
 all: lint test pi ## lint・テストを通してから Pi 4/5（arm64）用バイナリを作る
 
@@ -76,6 +76,9 @@ hw: ## 回路図を再生成し、配線済みの基板で ERC/DRC と発注フ�
 
 hw-route: ## 基板を再生成して自動配線からやり直す（PASSES=30。配線が変わるので要目視確認）
 	$(MAKE) -C hardware route
+
+hw-sim: ## 回路シミュレーション（KiCad 同梱の ngspice）でアナログ部の設計値を確かめる
+	$(MAKE) -C hardware sim
 
 # ---------------------------------------------------------------- 掃除
 

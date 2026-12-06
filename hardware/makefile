@@ -1,6 +1,7 @@
 # acmon HAT の基板データ生成・検査・発注ファイル出力
 #
 #   make          回路図を再生成し、配線済みの基板で ERC/DRC と発注ファイル出力（= make fab）
+#   make sim      回路シミュレーション（不合格があれば失敗）
 #   make help     ターゲット一覧
 #
 # KiCad 10 が入った Windows で、MSYS2 の make を PowerShell から実行する（README.md）。
@@ -17,7 +18,7 @@ TOOLS  := tools
 PASSES ?= 30
 
 .DEFAULT_GOAL := fab
-.PHONY: help sch check fab route lint fmt
+.PHONY: help sch check fab route sim lint fmt
 
 help: ## このヘルプを表示する
 	@grep -hE '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) \
@@ -34,6 +35,9 @@ fab: ## 回路図を再生成し、配線済みの基板で ERC/DRC と発注フ
 
 route: ## 基板を再生成して自動配線からやり直す（配線が変わるので目視確認をやり直すこと）
 	$(PYTHON) $(TOOLS)/build.py --passes $(PASSES)
+
+sim: ## 回路シミュレーション（KiCad 同梱の ngspice）でアナログ部の設計値を確かめる
+	$(PYTHON) $(TOOLS)/sim.py
 
 lint: ## ruff で静的解析と整形の確認をする
 	$(RUFF) check .

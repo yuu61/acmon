@@ -154,6 +154,8 @@ def silk(board: pcbnew.BOARD) -> None:
         t.SetTextSize(pcbnew.VECTOR2I(MM(size), MM(size)))
         t.SetTextThickness(MM(max(0.15, size * 0.15)))
         t.SetTextAngleDegrees(rot)
+        # 裏面の文字は、裏から見て読めるよう左右反転して置く
+        t.SetMirrored(layer.startswith("B."))
         board.Add(t)
 
 
