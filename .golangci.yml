@@ -1,11 +1,16 @@
 # golangci-lint v2 設定 — 厳格だが慣用的(strict-but-idiomatic)な構成
-# 対象: golangci-lint 2.12.x / Go 1.25
+# 対象: golangci-lint 2.15.x / Go 1.26（`golangci-lint config verify` が通ること）
 #
 # 方針:
 #   - linters.default: all で全リンターを有効化し、設定可能な閾値は基本すべて厳しい側へ。
 #   - 内部矛盾するチェック(gocritic unnamedResult ⇔ nonamedreturns 等)のみ解消。
-#   - 慣用的な Go を「悪化」させる少数のリンター(exhaustruct / gochecknoglobals /
-#     noinlineerr / varnamelen)のみ、根拠コメント付きで無効化する。それ以外は緩めない。
+#   - 構造体のフィールドは意味のまとまり（設定は系統ごと、結果はメトリクスの順）で並べる。
+#     メモリの詰め物を減らす並べ替えを強いる govet fieldalignment は無効化する。
+#   - 慣用的な Go を「悪化」させる、またはこのプロジェクトに合わない少数のリンター
+#     (exhaustruct / gochecknoglobals / noinlineerr / varnamelen / gosmopolitan / testpackage)のみ、
+#     根拠コメント付きで無効化する。それ以外は緩めない。
+#   - internal/ の DDD レイヤ間の依存方向（domain へ向かう一方向）を depguard で、
+#     domain が時計を直接読まないこと（時刻は注入）を forbidigo で強制する。
 #   - フォーマッタは推奨スタック gofumpt + gci + golines（goimports は gci と二重管理になるため不採用）。
 #
 # 実行:
@@ -34,7 +39,8 @@ linters:
     # golangci-lint 2.15 で後継の exhaustruct_v5 が追加された（旧版は非推奨）ので両方止める。
     - exhaustruct
     - exhaustruct_v5
-    # prometheus.Desc をパッケージ変数として定義するのは公式例どおりの定石パターン。
+    # prometheus.Desc をパッケージ変数として定義するのは公式例どおりの定石パターン
+    # （ほかに高調波の次数表やセンチネルエラーなど、書き換えない表をパッケージ変数に置く）。
     - gochecknoglobals
     # `if err := f(); err != nil` という Go 標準の慣用形を一律禁止してしまう。
     - noinlineerr
@@ -43,8 +49,9 @@ linters:
     # 日本語のユーザ向けメッセージ(ログ等)を意図的に使うため、Han スクリプトの
     # 文字列リテラルを一律に問題視する gosmopolitan は本プロジェクトに不適合。
     - gosmopolitan
-    # DSP/ADC プロトコル等の検証対象は大半が非公開関数のため、ホワイトボックス
-    # (package acmon)でのテストが必須。外部テストパッケージを強制する testpackage は不適合。
+    # DSP/ADC プロトコル等の検証対象は大半が非公開関数のため、各パッケージ内の
+    # ホワイトボックス(package dsp / spectrum / mcp3208 等)でのテストが必須。
+    # 外部テストパッケージを強制する testpackage は不適合。
     - testpackage
 
   settings:
@@ -55,8 +62,12 @@ linters:
       check-blank: true
 
     govet:
-      # fieldalignment / shadow を含む全アナライザを有効化。
+      # shadow を含む全アナライザを有効化する。ただし fieldalignment は除く: 構造体のフィールドを
+      # 詰め物の少ない順に並べ替えさせ、系統ごと・メトリクスの順といった意味の並びを崩す。
+      # 対象の構造体は起動時に 1 つ作る設定や窓ごとの結果で、詰め物を減らしても得がほぼない。
       enable-all: true
+      disable:
+        - fieldalignment
 
     gocritic:
       # 既定で無効な opinionated チェックも含めて全部有効化。
@@ -70,11 +81,12 @@ linters:
         underef:
           skipRecvDeref: false
         rangeValCopy:
-          sizeThreshold: 128
+          sizeThreshold: 128 # 既定どおり
         hugeParam:
-          sizeThreshold: 128
+          sizeThreshold: 80 # 既定どおり（大きい構造体はポインタで渡す）
 
-    # 循環的複雑度(関数/パッケージ平均)。既定 30 → 10 へ。
+    # 循環的複雑度。cyclop は関数 10（既定どおり）に加えパッケージ平均 8.0（既定は検査なし）、
+    # gocyclo は既定 30 → 10 へ。
     cyclop:
       max-complexity: 10
       package-average: 8.0
@@ -115,9 +127,11 @@ linters:
       numbers: false
 
     mnd:
-      # flag のデフォルト値は flag 名と usage 文字列で自明なので除外する。
+      # flag のデフォルト値は flag 名と usage 文字列で自明なので除外する
+      # （flag パッケージの関数と、cli が使う flag.FlagSet のメソッド。FlagSet の変数名は fs に揃える）。
       ignored-functions:
         - '^flag\.'
+        - '^fs\.'
       # 単位換算・自明な算術係数は定数化しても可読性が上がらないため除外。
       # ドメイン上意味のある値(ADC プロトコル・周波数帯・しきい値等)はコード側で定数化する。
       ignored-numbers:
@@ -135,12 +149,6 @@ linters:
     nakedret:
       max-func-lines: 1
 
-    varnamelen:
-      min-name-length: 3
-      check-receiver: true
-      check-return: true
-      check-type-param: true
-
     nolintlint:
       # //nolint には必ず理由コメントを要求。
       require-explanation: true
@@ -153,7 +161,19 @@ linters:
       default-signifies-exhaustive: true
       check:
         - switch
-        - map
+        - mapliteral # golangci-lint 2.15 で map から改名
+        - typeswitch
+
+    # staticcheck は既定（ST1000 / ST1003 / ST1016 / ST1020-1022 を除く全チェック）のまま。
+    # 除かれているものは revive の package-comments / var-naming / receiver-naming / exported と
+    # 同じ指摘になり、二重報告になるだけなので有効化しない。
+
+    iface:
+      enable:
+        - identical # 既定
+        - unused # パッケージ内で使われないインターフェース
+        - unexported # 公開 API に現れる非公開インターフェース
+      # opaque（具象型を 1 つしか返さないのにインターフェースを返す）は ireturn と重複するので入れない。
 
     errchkjson:
       check-error-free-encoding: true
@@ -163,7 +183,7 @@ linters:
     # 自分の型に限定して有効化する場合は以下のように記述する:
     # exhaustruct:
     #   include:
-    #     - 'acmon\..*Config'
+    #     - 'acmon/internal/config\.Config'
 
     depguard:
       rules:
@@ -173,6 +193,85 @@ linters:
               desc: io/ioutil は Go 1.16 で非推奨。io / os を使うこと。
             - pkg: github.com/golang/protobuf
               desc: google.golang.org/protobuf を使うこと。
+
+        # --- internal/ の DDD レイヤ間の依存方向 ---
+        # cli（コンポジションルート）→ presentation / application / infrastructure → domain の一方向。
+        # 各層の本体だけを縛り、テスト（$test）は testkit や fake のために自由にする。
+        domain:
+          # 純粋な計算だけ。I/O・外部ライブラリ（gonum の数値計算を除く）・ほかの層に依存しない。
+          # 境界づけられたコンテキスト（voltage / spectrum / supply）は互いに依存せず、
+          # 共有カーネル（dsp / threshold）だけを使う。
+          list-mode: strict
+          files:
+            - "**/internal/domain/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - gonum.org/v1/gonum
+            - acmon/internal/domain/dsp
+            - acmon/internal/domain/threshold
+          deny:
+            - pkg: os
+              desc: domain は I/O をしない（infrastructure に置く）。
+            - pkg: net
+              desc: domain は I/O をしない（infrastructure に置く）。
+            - pkg: log
+              desc: domain はログを出さない（application か infrastructure で出す）。
+        application:
+          # ユースケースは domain とポート（このパッケージのインターフェース）だけに依存する。
+          list-mode: strict
+          files:
+            - "**/internal/application/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - acmon/internal/domain
+        presentation:
+          # 外部への表現は domain の解析結果と Prometheus だけに依存する。
+          list-mode: strict
+          files:
+            - "**/internal/presentation/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/prometheus/client_golang
+            - acmon/internal/domain
+        infrastructure:
+          # アダプタは外側の層（cli / presentation）と設定（config）に依存しない。
+          files:
+            - "**/internal/infrastructure/**"
+            - "!$test"
+          deny:
+            - pkg: acmon/internal/cli
+              desc: infrastructure はコンポジションルートに依存しない。
+            - pkg: acmon/internal/presentation
+              desc: infrastructure は presentation に依存しない。
+            - pkg: acmon/internal/config
+              desc: 設定は cli が各アダプタの Options に写す。
+        config:
+          # 設定は葉（標準ライブラリだけ）。
+          list-mode: strict
+          files:
+            - "**/internal/config/**"
+            - "!$test"
+          allow:
+            - $gostd
+        testkit:
+          # テスト用ヘルパは本体から使わない。
+          files:
+            - "!$test"
+          deny:
+            - pkg: acmon/internal/testkit
+              desc: testkit はテスト専用。
+
+    forbidigo:
+      forbid:
+        # forbidigo の既定（標準出力への直接出力）。
+        - pattern: ^(fmt\.Print(|f|ln)|print|println)$
+        # domain は時計を直接読まない（時刻は now func() time.Time で注入する）。
+        # domain 以外の層では下の exclusions で許可する。
+        - pattern: ^time\.(Now|Since|Until)$
+          msg: domain は時刻を注入で受け取る（now func() time.Time）。
 
     revive:
       # revive の全ルールを有効化したうえで、問題のあるものだけ個別に調整。
@@ -198,6 +297,7 @@ linters:
           disabled: true
         - name: unhandled-error # ↔ errcheck
           disabled: true
+        # Settings / Snapshot などの値オブジェクトが 1 パッケージに並ぶのは自然で、数で縛る意味が薄い。
         - name: max-public-structs
           disabled: true
         # --- 強い意見だが妥当な引数で残すもの ---
@@ -212,6 +312,12 @@ linters:
     # 厳格化: 典型的な生成物パターンではなく、正規の「Code generated ... DO NOT EDIT.」を
     # 持つファイルのみ除外する。プリセット除外は使用しない。
     generated: strict
+    rules:
+      # 時計の読み取りを禁じるのは domain だけ（ほかの層は壁時計を直接使ってよい）。
+      - path-except: ^internal/domain/
+        linters:
+          - forbidigo
+        text: time\.(Now|Since|Until)
 
 issues:
   # すべての指摘を表示(同一/リンター毎の上限を撤廃)。
@@ -226,7 +332,10 @@ formatters:
   settings:
     gofumpt:
       module-path: acmon
-      extra-rules: true
+      # 追加規則（golangci-lint 2.15 で extra-rules から分割）。
+      extra:
+        group-params: true # 同じ型の連続した引数をまとめる（func(a, b int)）
+        clothe-returns: true # naked return に戻り値を明示する（nakedret / nonamedreturns と同じ向き）
     gci:
       sections:
         - standard # 標準ライブラリ

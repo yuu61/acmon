@@ -1,4 +1,4 @@
-package acmon
+package config
 
 import (
 	"errors"
@@ -15,8 +15,8 @@ func validConfig() *Config {
 		AudioRate:       48000,
 		ADCChannel:      0,
 		AudioChannels:   1,
-		AudioFormat:     formatS32,
-		SupplyChannel:   supplyDisabledCh,
+		AudioFormat:     AudioFormatS32,
+		SupplyChannel:   SupplyDisabled,
 		SupplyDivider:   2,
 		ADCVref:         3,
 	}
@@ -27,8 +27,8 @@ func TestValidate(t *testing.T) {
 	t.Parallel()
 
 	cases := []struct {
-		mod  func(c *Config)
 		name string
+		mod  func(c *Config)
 		ok   bool
 	}{
 		{name: "defaults", mod: func(*Config) {}, ok: true},
@@ -41,7 +41,7 @@ func TestValidate(t *testing.T) {
 		{name: "i2s needs 2ch", mod: func(c *Config) { c.ZmptSource = ZmptSourceI2S }},
 		{name: "i2s ok", mod: func(c *Config) { c.ZmptSource, c.AudioChannels = ZmptSourceI2S, 2 }, ok: true},
 		{name: "i2s needs S32_LE", mod: func(c *Config) {
-			c.ZmptSource, c.AudioChannels, c.AudioFormat = ZmptSourceI2S, 2, formatS16
+			c.ZmptSource, c.AudioChannels, c.AudioFormat = ZmptSourceI2S, 2, AudioFormatS16
 		}},
 		{name: "i2s needs soundcard", mod: func(c *Config) {
 			c.ZmptSource, c.AudioChannels, c.EnableSoundcard = ZmptSourceI2S, 2, false
@@ -73,17 +73,23 @@ func TestValidate(t *testing.T) {
 	}
 }
 
-// TestZmptCal は入力元ごとに校正係数とそのフラグ名を選ぶことを検証する。
+// TestZmptCal は入力元ごとに校正係数とそのフラグ名、サンプルレートを選ぶことを検証する。
 func TestZmptCal(t *testing.T) {
 	t.Parallel()
 
-	c := &Config{ZmptSource: ZmptSourceSPI, ZmptCalVoltsPerCount: 0.07, ZmptI2SCal: 186}
-	if c.ZmptCal() != 0.07 || c.ZmptCalFlag() != "-zmpt-cal" {
-		t.Errorf("spi: cal=%v flag=%s", c.ZmptCal(), c.ZmptCalFlag())
+	c := &Config{
+		ZmptSource:           ZmptSourceSPI,
+		ZmptCalVoltsPerCount: 0.07,
+		ZmptI2SCal:           186,
+		ZmptRate:             8000,
+		AudioRate:            48000,
+	}
+	if c.ZmptCal() != 0.07 || c.ZmptCalFlag() != "-zmpt-cal" || c.ZmptSampleRate() != 8000 {
+		t.Errorf("spi: cal=%v flag=%s rate=%d", c.ZmptCal(), c.ZmptCalFlag(), c.ZmptSampleRate())
 	}
 
 	c.ZmptSource = ZmptSourceI2S
-	if c.ZmptCal() != 186 || c.ZmptCalFlag() != "-zmpt-i2s-cal" {
-		t.Errorf("i2s: cal=%v flag=%s", c.ZmptCal(), c.ZmptCalFlag())
+	if c.ZmptCal() != 186 || c.ZmptCalFlag() != "-zmpt-i2s-cal" || c.ZmptSampleRate() != 48000 {
+		t.Errorf("i2s: cal=%v flag=%s rate=%d", c.ZmptCal(), c.ZmptCalFlag(), c.ZmptSampleRate())
 	}
 }
