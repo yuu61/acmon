@@ -31,7 +31,9 @@ linters:
     # --- 慣用的な Go を悪化させるため意図的に無効化(strict-but-idiomatic) ---
     # stdlib 構造体(http.Server / promhttp.HandlerOpts 等)の全フィールド明示を要求する。
     # ゼロ値で十分なフィールドまで列挙させるため非現実的。
+    # golangci-lint 2.15 で後継の exhaustruct_v5 が追加された（旧版は非推奨）ので両方止める。
     - exhaustruct
+    - exhaustruct_v5
     # prometheus.Desc をパッケージ変数として定義するのは公式例どおりの定石パターン。
     - gochecknoglobals
     # `if err := f(); err != nil` という Go 標準の慣用形を一律禁止してしまう。
