@@ -177,8 +177,12 @@ class StitchSite:
                 bb = fp.GetCourtyard(layer).BBox()
                 if bb.GetWidth() > 0:
                     site.blocked.append(gen_pcb.box(bb, STITCH_COURTYARD))
+        # 絶縁距離を広く取るパッド（layout.STITCH_KEEP_PADS）は、その距離まで離す
         site.blocked.extend(
-            gen_pcb.box(p.GetBoundingBox(), STITCH_KEEP)
+            gen_pcb.box(
+                p.GetBoundingBox(),
+                layout.STITCH_KEEP_PADS.get(fp.GetReference(), STITCH_KEEP),
+            )
             for fp in board.GetFootprints()
             for p in fp.Pads()
         )

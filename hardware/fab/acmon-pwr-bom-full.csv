@@ -1,23 +1,37 @@
 Ref,Value,Footprint,Assembly,LCSC,MPN / 品名,Description
+BR1,DF06S,Diode_Bridge_OnSemi_SDIP-4L,JLC,C105154,onsemi DF06S,ブリッジ整流 600V 1.5A SDIP-4L（PoE 入力）
+BR2,DF06S,Diode_Bridge_OnSemi_SDIP-4L,JLC,C105154,onsemi DF06S,ブリッジ整流 600V 1.5A SDIP-4L（PoE 入力）
 C1,100n,C_0603_1608Metric,JLC,C14663,CC0603KRX7R9BB104,100nF 50V X7R 0603
 C2,10u,C_0805_2012Metric,JLC,C15850,CL21A106KAYNNNE,10µF 25V X5R 0805
 C3,100n,C_0603_1608Metric,JLC,C14663,CC0603KRX7R9BB104,100nF 50V X7R 0603
 C4,10u,C_0805_2012Metric,JLC,C15850,CL21A106KAYNNNE,10µF 25V X5R 0805
 C5,10u,C_0805_2012Metric,JLC,C15850,CL21A106KAYNNNE,10µF 25V X5R 0805
 C6,100n,C_0603_1608Metric,JLC,C14663,CC0603KRX7R9BB104,100nF 50V X7R 0603
+C7,10n 100V,C_0603_1608Metric,JLC,C107059,Yageo CC0603KRX7R0BB103,10nF 100V X7R 0603（Figure 13 の C4）
+C8,680u 10V,CP_Radial_D8.0mm_P3.50mm,HAND,,Panasonic EEU-FR1A681（FR、φ8×11.5、リード間 3.5mm）,電解 680µF 10V 低インピーダンス（Ag5405 の出力容量）
+C9,4.7n 2kV,C_1812_4532Metric,JLC,C309511,Yageo CC1812KKX7RDBB472,4.7nF 2kV X7R 1812（Figure 13 の C2/C3。絶縁バリアをまたぐ）
+C10,4.7n 2kV,C_1812_4532Metric,JLC,C309511,Yageo CC1812KKX7RDBB472,4.7nF 2kV X7R 1812（Figure 13 の C2/C3。絶縁バリアをまたぐ）
 F1,T1.6A H 250V,Fuseholder_Cylinder-5x20mm_Schurter_FAB_0031-355x_Horizontal_Closed,HAND,,Schurter FAB 0031.3551 + 5x20 T1.6A H（Schurter 0001.2506 など）,ヒューズホルダ（閉鎖型 250V 10A）+ 管ヒューズ 5x20 T1.6A 1500A@250V
 J1,RPi_GPIO_2x20,PinSocket_2x20_P2.54mm_Vertical,HAND,,2x20 ピンソケット 高さ8.5mm（秋月 FH-2x20SG / LCSC C5124634）,40 ピン メス 2x20（裏面実装。HAT のスタッキングヘッダに挿す）
-J2,ZMPT_OUT,PinHeader_1x04_P2.54mm_Vertical,HAND,,1x4 ピンヘッダ 2.54mm,"ZMPT 出力 → HAT J2（4P ストレート結線。1=無接続 2=OUT 3,4=RET）"
-J3,9VAC_OUT,PinHeader_1x02_P2.54mm_Vertical,HAND,,1x2 ピンヘッダ 2.54mm,9VAC 出力 → HAT J3（極性なし。HAT 側で 2 番が GND になる）
-J4,AC100V,"TerminalBlock_Phoenix_MKDS-1,5-2-5.08_1x02_P5.08mm_Horizontal",HAND,,"Phoenix Contact MKDS 1,5/2-5,08 (1715721)",AC100V 入力 端子台 2P 5.08mm（C8 インレットから配線）
-PS1,IRM-20-5,Converter_ACDC_MeanWell_IRM-20-xx_THT,HAND,,Mean Well IRM-20-5,AC-DC 電源モジュール 5V 4A 20W 基板実装
-Q1,CSD17578Q3A,TI_SON-8_3.3x3.3mm_Q3A,JLC,C205986,CSD17578Q3A,N-ch MOSFET 30V 9.4mΩ@4.5V Vth≤1.9V（理想ダイオード。ソース = IRM 側）
+J2,ZMPT_OUT,PinSocket_1x04_P2.54mm_Vertical,HAND,,1x4 ピンソケット 高さ8.5mm（秋月 FH-1x4SG/RH）,"ZMPT 出力（裏面実装。HAT J2 のヘッダに挿す。1=無接続 2=OUT 3,4=RET）"
+J3,9VAC_OUT,PinSocket_1x03_P2.54mm_Vertical,HAND,,1x3 ピンソケット 高さ8.5mm（秋月 FH-1x3SG/RH）,9VAC 出力（裏面実装。HAT J3 のヘッダに挿す。極性なし。3 番が HAT の GND（HAT J3 の 2 番）に当たる）
+J4,AC100V,"TerminalBlock_Phoenix_MKDS-1,5-2-5.08_1x02_P5.08mm_Horizontal",HAND,,"Phoenix Contact MKDS 1,5/2-5,08 (1715721)",AC100V 入力 端子台 2P 5.08mm（IEC C8 インレットから配線）
+J5,PoE_J14,PinSocket_2x02_P2.54mm_Vertical,HAND,,2x2 ピンソケット 高さ8.5mm（J1 と同じ FH-2x20SG を 2x2 に切る）,PoE 入力（裏面実装。HAT J6 の延長ピンに挿す。Pi J14 のセンタータップ）
+L1,1k@100MHz,L_0805_2012Metric,JLC,C76817,TDK MPZ2012S102AT000,フェライトビーズ 1kΩ@100MHz 1.5A 0805（PoE 入力のフィルタ）
+L2,1k@100MHz,L_0805_2012Metric,JLC,C76817,TDK MPZ2012S102AT000,フェライトビーズ 1kΩ@100MHz 1.5A 0805（PoE 入力のフィルタ）
+L3,1k@100MHz,L_0805_2012Metric,JLC,C76817,TDK MPZ2012S102AT000,フェライトビーズ 1kΩ@100MHz 1.5A 0805（PoE 入力のフィルタ）
+L4,1k@100MHz,L_0805_2012Metric,JLC,C76817,TDK MPZ2012S102AT000,フェライトビーズ 1kΩ@100MHz 1.5A 0805（PoE 入力のフィルタ）
+L5,1k@100MHz,L_0805_2012Metric,JLC,C76817,TDK MPZ2012S102AT000,フェライトビーズ 1kΩ@100MHz 1.5A 0805（PoE 入力のフィルタ）
+L6,1k@100MHz,L_0805_2012Metric,JLC,C76817,TDK MPZ2012S102AT000,フェライトビーズ 1kΩ@100MHz 1.5A 0805（PoE 入力のフィルタ）
+Q1,CSD17578Q3A,TI_SON-8_3.3x3.3mm_Q3A,JLC,C205986,CSD17578Q3A,N-ch MOSFET 30V 9.4mΩ@4.5V Vth≤1.9V（理想ダイオード、S が Ag5405 側）
 R1,29.4k,R_Axial_DIN0414_L11.9mm_D4.5mm_P15.24mm_Horizontal,HAND,,Vishay MBE04140C2942FC100（MBE/SMA 0414）,金属皮膜 29.4kΩ 1% 1W 50ppm 500V、1.2/50µs サージ定格あり
 R2,29.4k,R_Axial_DIN0414_L11.9mm_D4.5mm_P15.24mm_Horizontal,HAND,,Vishay MBE04140C2942FC100（MBE/SMA 0414）,金属皮膜 29.4kΩ 1% 1W 50ppm 500V、1.2/50µs サージ定格あり
 R3,100,R_0603_1608Metric,JLC,C122970,Yageo RT0603BRD07100RL,ZMPT101B の負担抵抗 100Ω 0.1% 25ppm 薄膜
+R4,DNP,R_0603_1608Metric,DNP,,,Ag5405 の出力電圧の調整用（ADJ - -VDC。未実装。実測して値を決める）
 T1,"AVB 1,5/2/9",Transformer_Block_AVB_EI30,HAND,,"Block AVB 1,5/2/9",安全絶縁トランス 1.5VA 2×115V/2×9V EI30（HAT の AC-AC 入力用）
 T2,ZMPT101B,Transformer_Zeming_ZMPT101K,HAND,C111858,ZMPT101B,電圧検出用 電流トランス 2mA/2mA 4kV（HAT の ZMPT 入力用）
 TP1,5V,TestPoint_Pad_D1.5mm,NONE,,,
 TP2,GND,TestPoint_Pad_D1.5mm,NONE,,,
-TP3,VIRM,TestPoint_Pad_D1.5mm,NONE,,,
+TP3,VPD,TestPoint_Pad_D1.5mm,NONE,,,
 U1,LM74700QDBVRQ1,SOT-23-6,JLC,C2941042,LM74700QDBVRQ1,理想ダイオードコントローラ 3.2〜65V SOT-23-6
+U2,Ag5405,Silvertel_Ag5400_SIL10,HAND,,Silvertel Ag5405,PoE 受電モジュール 5V 25.5W（802.3at Type 2 Class 4、入出力 1500Vpk）

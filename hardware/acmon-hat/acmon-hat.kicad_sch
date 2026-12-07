@@ -1565,6 +1565,222 @@
 			)
 			(embedded_fonts no)
 		)
+		(symbol "Connector_Generic:Conn_02x02_Odd_Even"
+			(pin_names
+				(offset 1.016)
+				(hide yes)
+			)
+			(exclude_from_sim no)
+			(in_bom yes)
+			(on_board yes)
+			(in_pos_files yes)
+			(duplicate_pin_numbers_are_jumpers no)
+			(property "Reference" "J"
+				(at 1.27 2.54 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Value" "Conn_02x02_Odd_Even"
+				(at 1.27 -5.08 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Footprint" ""
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Datasheet" ""
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Description" "Generic connector, double row, 02x02, odd/even pin numbering scheme (row 1 odd numbers, row 2 even numbers), script generated (kicad-library-utils/schlib/autogen/connector/)"
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "ki_keywords" "connector"
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "ki_fp_filters" "Connector*:*_2x??_*"
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(symbol "Conn_02x02_Odd_Even_1_1"
+				(rectangle
+					(start -1.27 1.27)
+					(end 3.81 -3.81)
+					(stroke
+						(width 0.254)
+						(type default)
+					)
+					(fill
+						(type background)
+					)
+				)
+				(rectangle
+					(start -1.27 0.127)
+					(end 0 -0.127)
+					(stroke
+						(width 0.1524)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(rectangle
+					(start -1.27 -2.413)
+					(end 0 -2.667)
+					(stroke
+						(width 0.1524)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(rectangle
+					(start 3.81 0.127)
+					(end 2.54 -0.127)
+					(stroke
+						(width 0.1524)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(rectangle
+					(start 3.81 -2.413)
+					(end 2.54 -2.667)
+					(stroke
+						(width 0.1524)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(pin passive line
+					(at -5.08 0 0)
+					(length 3.81)
+					(name "Pin_1"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "1"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at 7.62 0 180)
+					(length 3.81)
+					(name "Pin_2"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "2"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at -5.08 -2.54 0)
+					(length 3.81)
+					(name "Pin_3"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "3"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at 7.62 -2.54 180)
+					(length 3.81)
+					(name "Pin_4"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "4"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+			)
+			(embedded_fonts no)
+		)
 		(symbol "Connector_Generic:Conn_02x20_Odd_Even"
 			(pin_names
 				(offset 1.016)
@@ -5852,6 +6068,122 @@
 		)
 	)
 	(no_connect
+		(at 40.64 147.32)
+		(uuid "ea87a7a4-0737-5eec-802f-b9c9fa5938fc")
+	)
+	(no_connect
+		(at 53.34 147.32)
+		(uuid "7e44f070-094c-5439-b4b9-188e7b7a4efc")
+	)
+	(no_connect
+		(at 40.64 149.86)
+		(uuid "f2874d45-c90f-52f0-8f69-75d4f639c838")
+	)
+	(no_connect
+		(at 53.34 149.86)
+		(uuid "e20706d3-6e42-5719-9a44-eb4ed5669334")
+	)
+	(symbol
+		(lib_id "Connector_Generic:Conn_02x02_Odd_Even")
+		(at 45.72 147.32 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "e0f51f13-b78c-5595-a68e-1dc2ac0c3e70")
+		(property "Reference" "J6"
+			(at 46.99 144.78 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "PoE_J14"
+			(at 46.99 152.4 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "Connector_PinSocket_2.54mm:PinSocket_2x02_P2.54mm_Vertical"
+			(at 45.72 147.32 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Datasheet" ""
+			(at 45.72 147.32 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Description" "Pi の J14（PoE）を電源基板 J5 へ通す（この基板では無接続）"
+			(at 45.72 147.32 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "LCSC" ""
+			(at 45.72 147.32 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "MPN" "2x2 スタッキングヘッダ 2.54mm 本体 8.5mm・尾 11mm（J1 と同じ物を切る）"
+			(at 45.72 147.32 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Assembly" "HAND"
+			(at 45.72 147.32 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(pin "1"
+			(uuid "1718bca8-b634-5d19-8408-0ff989d52776")
+		)
+		(pin "2"
+			(uuid "f4be2c6b-0480-54d8-8c87-bf20d0f9db1c")
+		)
+		(pin "3"
+			(uuid "8ffac256-84bb-5c6c-acea-98a13f01f2df")
+		)
+		(pin "4"
+			(uuid "f4b03726-91dc-5ed3-9007-637f48abc97b")
+		)
+		(instances
+			(project "acmon-hat"
+				(path "/41313ea4-9ec7-56f9-8588-53f3a2e11bab"
+					(reference "J6")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(no_connect
 		(at 114.3 48.26)
 		(uuid "a7d9b5cd-144a-5f9c-9827-a82f02e1f487")
 	)
@@ -6749,7 +7081,7 @@
 				(hide yes)
 			)
 		)
-		(property "Description" "ZMPT 入力（電源基板 J2 から 4P ストレート結線。1=5V（電源基板では無接続）2=OUT 3,4=GND）"
+		(property "Description" "ZMPT 入力（電源基板の裏面の J2 のソケットに挿さる。1=5V（電源基板では無接続）2=OUT 3,4=GND）"
 			(at 88.9 114.3 0)
 			(effects
 				(font
@@ -6767,7 +7099,7 @@
 				(hide yes)
 			)
 		)
-		(property "MPN" "1x4 ピンヘッダ 2.54mm"
+		(property "MPN" "1x4 ピンヘッダ 2.54mm（秋月 PH-1x40SG を切る。嵌合側のピン 6.1mm）"
 			(at 88.9 114.3 0)
 			(effects
 				(font
@@ -9450,7 +9782,7 @@
 				(hide yes)
 			)
 		)
-		(property "Description" "9VAC 入力（電源基板 J3 から。測定用トランスの二次、SELV のみ）"
+		(property "Description" "9VAC 入力（電源基板の裏面の J3 のソケットに挿さる。測定用トランスの二次、SELV のみ）"
 			(at 35.56 218.44 0)
 			(effects
 				(font
@@ -9468,7 +9800,7 @@
 				(hide yes)
 			)
 		)
-		(property "MPN" "2P 端子台 5.08mm"
+		(property "MPN" "1x3 ピンヘッダ 2.54mm の中央のピンを抜いたもの（秋月 PH-1x40SG を切る。端子台の穴に立てる）"
 			(at 35.56 218.44 0)
 			(effects
 				(font
@@ -20129,7 +20461,7 @@
 		)
 		(uuid "21ac4c9b-9296-51b1-8915-bfe16b114e77")
 	)
-	(text "設計メモ\n・100V(一次側)はこの基板に一切来ない。\n  ZMPT101B と測定用トランスは電源基板\n  （acmon-pwr）に載り、それぞれ絶縁 1 段。電源基板からは 40 ピンで 5V を受ける。\n・J2 には電源基板の ZMPT101B の負担抵抗 100Ω の両端が来る（GND 基準）。\n  C1 で切り離し、VMID=1.5V に再バイアスして MCP6002 で ×4.4。\n・目標レベル: 100Vrms で J2 0.170Vrms → ADC 0.748Vrms(1.06Vpk)。\n  ADC 上限 1.5Vpk まで +41%（スウェル 107V は +7%）。半固定は無く、-zmpt-cal で校正する。\n・CH1 = VMID 監視（バイアス健全性の診断用）。CH7 = Pi の 5V 監視\n  （LDO 入力 +5VF を 1/2 に分圧）。CH2-6 は J5（未実装）へ。\n・F1: J2 の 1 番に出す 5V の PTC（保持 100mA。電源基板では使わない）。\n・音声系: J3 は電源基板の Block AVB の 9V 巻線（100V で最大約 11.4Vrms の推定）で\n  約 0.54Vrms、14.95Vrms でも 0.71Vrms(1.0Vpk)。クランプは BAV99×3（6 段直列）\n  ×逆並列を分圧点に。µA 域の導通によるひずみを 85°C でも各次 0.05% 以内に抑える。\n・PCM1808 は I2S マスタ（MD1=MD0=H: 256fs、12.288MHz → 48kHz、64BCK/フレーム）。\n  Pi: dtoverlay=ugreen-dabboard,card-name=acmon\n  acmon: -audio-device plughw:CARD=acmon -audio-format S32_LE -audio-rate 48000\n  （S32_LE 以外は Pi 側のフレーム長が 64BCK と合わず、R ch がずれる）\n・JP1: VINR の入力元。既定 1-2 は AC-AC 系統（L/R 同一）。2-3 にすると\n  ZMPT 系統が R ch に入る（acmon -audio-channels 2 -zmpt-source i2s）。\n・PCM1808 のフルスケールは 0.6×VCC。VCC は LDO(U5) で 4.57V に安定化\n  （フルスケール 2.74Vpp）。Pi の 5V が約 4.6V を下回ると LDO が効かず、\n  音声系の振幅が 5V に比例して変わる（CH7 の 5V 監視で分かる）。"
+	(text "設計メモ\n・100V(一次側)はこの基板に一切来ない。J6 は Pi の J14（PoE）を通すだけ。\n  ZMPT101B と測定用トランスは電源基板\n  （acmon-pwr）に載り、それぞれ絶縁 1 段。電源基板からは 40 ピンで 5V を受ける。\n・J2 には電源基板の ZMPT101B の負担抵抗 100Ω の両端が来る（GND 基準）。\n  C1 で切り離し、VMID=1.5V に再バイアスして MCP6002 で ×4.4。\n・目標レベル: 100Vrms で J2 0.170Vrms → ADC 0.748Vrms(1.06Vpk)。\n  ADC 上限 1.5Vpk まで +41%（スウェル 107V は +7%）。半固定は無く、-zmpt-cal で校正する。\n・CH1 = VMID 監視（バイアス健全性の診断用）。CH7 = Pi の 5V 監視\n  （LDO 入力 +5VF を 1/2 に分圧）。CH2-6 は J5（未実装）へ。\n・F1: J2 の 1 番に出す 5V の PTC（保持 100mA。電源基板では使わない）。\n・音声系: J3 は電源基板の Block AVB の 9V 巻線（100V で最大約 11.4Vrms の推定）で\n  約 0.54Vrms、14.95Vrms でも 0.71Vrms(1.0Vpk)。クランプは BAV99×3（6 段直列）\n  ×逆並列を分圧点に。µA 域の導通によるひずみを 85°C でも各次 0.05% 以内に抑える。\n・PCM1808 は I2S マスタ（MD1=MD0=H: 256fs、12.288MHz → 48kHz、64BCK/フレーム）。\n  Pi: dtoverlay=ugreen-dabboard,card-name=acmon\n  acmon: -audio-device plughw:CARD=acmon -audio-format S32_LE -audio-rate 48000\n  （S32_LE 以外は Pi 側のフレーム長が 64BCK と合わず、R ch がずれる）\n・JP1: VINR の入力元。既定 1-2 は AC-AC 系統（L/R 同一）。2-3 にすると\n  ZMPT 系統が R ch に入る（acmon -audio-channels 2 -zmpt-source i2s）。\n・PCM1808 のフルスケールは 0.6×VCC。VCC は LDO(U5) で 4.57V に安定化\n  （フルスケール 2.74Vpp）。Pi の 5V が約 4.6V を下回ると LDO が効かず、\n  音声系の振幅が 5V に比例して変わる（CH7 の 5V 監視で分かる）。"
 		(exclude_from_sim no)
 		(at 269.24 186.69 0)
 		(effects
@@ -20138,7 +20470,7 @@
 			)
 			(justify left bottom)
 		)
-		(uuid "a124d350-1345-54e8-b7e5-4f9a3570c72d")
+		(uuid "62bbd642-1e0a-51ef-b9da-dfdef29cb4af")
 	)
 	(sheet_instances
 		(path "/"

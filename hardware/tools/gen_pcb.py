@@ -423,6 +423,19 @@ def _footprint(c: netlist.Component) -> pcbnew.FOOTPRINT:
     return fp
 
 
+def _models(fp: pcbnew.FOOTPRINT, ref: str) -> None:
+    """配置表の MODELS にある部品は、3D モデルの指定を差し替える。"""
+    models = getattr(layout, "MODELS", {}).get(ref)
+    if models is None:
+        return
+    fp.Models().clear()
+    for path, (x, y, z) in models:
+        m = pcbnew.FP_3DMODEL()
+        m.m_Filename = path
+        m.m_Offset = pcbnew.VECTOR3D(x, y, z)
+        fp.Models().push_back(m)
+
+
 def _place(fp: pcbnew.FOOTPRINT, ref: str) -> None:
     x, y, rot = layout.PLACE[ref]
     fp.SetPosition(pt(x, y))
@@ -454,6 +467,7 @@ def build() -> pcbnew.BOARD:
         fp = _footprint(c)
         board.Add(fp)
         _place(fp, c.ref)
+        _models(fp, c.ref)
         for pad in fp.Pads():
             net = pad_net.get((c.ref, pad.GetNumber()))
             if net is not None:

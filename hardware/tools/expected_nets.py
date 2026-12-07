@@ -27,6 +27,8 @@ generate 後に kicad-cli が出力したネットリストとこの表を突き
                               ピン番号が無い）。1 と 2 は KiCad の Diode:BAV99 と同じ
                               番号付け。6 個とも 1↔2 が入れ替わっていても正負の列が
                               入れ替わるだけで、回路は同じ（6 段直列の逆並列）
+  Raspberry Pi 4 の J14（PoE ヘッダ）: J6 はこの基板では 4 本とも無接続（電源基板の
+                              J5 へ通すだけ）
   2端子受動部品（フェライトビーズ・PTC 含む）: 1,2
   3 パッドはんだジャンパ（KiCad Jumper:SolderJumper-3_P1.3mm_Bridged12）:
                               1=A(端), 2=C(中央・共通), 3=B(端)。
@@ -209,4 +211,6 @@ OTHER_UNUSED = {
 }
 
 # 無接続であるべきピンすべて（check_netlist.py が使う）
-UNCONNECTED = {f"J1.{p}" for p in J1_UNUSED} | OTHER_UNUSED
+UNCONNECTED = (
+    {f"J1.{p}" for p in J1_UNUSED} | {f"J6.{p}" for p in range(1, 5)} | OTHER_UNUSED
+)

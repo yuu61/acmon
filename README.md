@@ -18,7 +18,8 @@ Prometheus は直接 scrape、Zabbix は HTTP agent + Prometheus preprocessing �
 Pi HAT 版では、ZMPT 系統を MCP3208 の代わりに音声 ADC（PCM1808）の R ch から取り込むこともできる
 （`-zmpt-source i2s`、下記「ZMPT を I2S で取り込む」）。どちらで取り込んでも `source="zmpt"` で出す。
 また MCP3208 の空きチャンネルで **Pi の 5V** を監視できる（`-supply-channel 7`）。
-HAT 版は測定 HAT と電源基板の 2 枚を Pi に重ねる構成で、電源基板が AC100V から Pi の 5V も作る
+HAT 版は測定 HAT と電源基板の 2 枚を Pi に重ねる構成で、電源基板が Pi の LAN 端子に来た PoE（PoE+、
+Pi の J14 経由）から Pi の 5V も作る。AC100V は測定のためだけに電源基板に入れる
 （[hardware/README.md](hardware/README.md)）。
 
 ---
