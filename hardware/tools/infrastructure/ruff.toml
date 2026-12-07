@@ -1,0 +1,9 @@
+# infrastructure 層の依存の向き。設定はリポジトリ直下の pyproject.toml を引き継ぐ。
+extend = "../../../pyproject.toml"
+# キャッシュは既定だとこのファイルの横に作られるので、リポジトリ直下にまとめる
+cache-dir = "../../../.ruff_cache"
+
+[lint.flake8-tidy-imports.banned-api]
+# 対象の基板の選択（環境変数 ACMON_BOARD を import 時に読む）は入口のスクリプトが行う
+"project".msg = "infrastructure は対象の基板を知らない（パスは引数で受ける）"
+"netlist".msg = "選択中の基板に結び付いた入口。infrastructure.kicad_netlist を使う"

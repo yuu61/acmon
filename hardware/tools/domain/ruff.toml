@@ -1,0 +1,22 @@
+# domain 層の依存の向き（Go 側の .golangci.yml の depguard に当たる）。
+# 設定はリポジトリ直下の pyproject.toml を引き継ぎ、import してはならないものだけを足す。
+extend = "../../../pyproject.toml"
+# キャッシュは既定だとこのファイルの横に作られるので、リポジトリ直下にまとめる
+cache-dir = "../../../.ruff_cache"
+
+[lint.flake8-tidy-imports.banned-api]
+# ファイル・外部コマンド・環境変数（入力は引数で受け、結果は値で返す）
+"os".msg = "domain はファイル・環境変数に触らない（infrastructure か入口のスクリプトへ）"
+"pathlib".msg = "domain はファイルに触らない（infrastructure か入口のスクリプトへ）"
+"shutil".msg = "domain はファイルに触らない（infrastructure か入口のスクリプトへ）"
+"subprocess".msg = "domain は外部コマンドを起動しない（infrastructure へ）"
+"csv".msg = "ファイル形式は infrastructure で扱う"
+"zipfile".msg = "ファイル形式は infrastructure で扱う"
+# KiCad とのやり取り
+"pcbnew".msg = "domain は KiCad に触らない（infrastructure へ）"
+"kcli".msg = "domain は kicad-cli を呼ばない（infrastructure へ）"
+"sexpr".msg = "KiCad のファイル形式は infrastructure で扱う"
+"infrastructure".msg = "domain は infrastructure に依存しない（向きは infrastructure → domain）"
+# 対象の基板の選択（環境変数 ACMON_BOARD を import 時に読む）
+"project".msg = "domain は対象の基板を知らない（期待表・パスは引数で受ける）"
+"netlist".msg = "選択中の基板に結び付いた入口。domain は domain.netlist を使う"

@@ -1,6 +1,6 @@
 # 生成物・中間ファイル（tools/build.py で再生成できる）
 build/
-tools/__pycache__/
+__pycache__/
 
 # KiCad の個人設定・自動生成物
 *.kicad_prl
