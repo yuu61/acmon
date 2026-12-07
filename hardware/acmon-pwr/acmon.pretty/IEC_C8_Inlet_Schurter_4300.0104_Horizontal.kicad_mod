@@ -1,0 +1,204 @@
+(footprint "IEC_C8_Inlet_Schurter_4300.0104_Horizontal"
+	(version 20250926)
+	(generator "pcbnew")
+	(generator_version "10.0")
+	(layer "F.Cu")
+	(descr "SCHURTER 4300.0104（2570-2210、IEC C8 インレット、サンドイッチ実装、基板端子、2.5A 250VAC、クラス II）。基板と平行に差し込む向き。原点 = 1 番の端子。寸法は SCHURTER 2570 データシートの 2570-2210 の図（PCB LAYOUT: 端子 Ø2 は本体の中心から -3.17/+5.43、間隔 8.6、ペグ Ø3 は ±6.5、前面からペグの列まで 7.35、ペグから端子の列まで 6.5）。本体 18.7 幅、フランジ 22 幅、前面から後端 14.6、基板からの高さ 13.8（フランジ 15）。基板の端は溝の奥（前面から 3.8mm）に合わせ、フランジと溝（パネル 1.5mm）は基板の外に出る。データシートの基板の厚さは 1.2mm（1.6mm でペグが掛かるかは未確認）。ペグは樹脂なので穴は NPTH")
+	(tags "IEC C8 appliance inlet Schurter 2570 4300.0104 THT")
+	(property "Reference" "REF**"
+		(at 3.17 3 0)
+		(layer "F.SilkS")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Value" "IEC_C8_Inlet_Schurter_4300.0104_Horizontal"
+		(at 3.17 -4 0)
+		(layer "F.Fab")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Datasheet" "https://www.schurter.com/en/datasheet/typ_2570.pdf"
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Description" "SCHURTER 4300.0104 IEC C8 appliance inlet, sandwich panel mount, PCB terminals"
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(attr through_hole)
+	(fp_poly
+		(pts
+			(xy -7.83 -13.85) (xy 14.17 -13.85) (xy 14.17 -11.65) (xy 12.52 -11.65) (xy 12.52 -10.05)
+			(xy 14.17 -10.05) (xy 14.17 -8.6) (xy 12.52 -8.6) (xy 12.52 0.75) (xy -6.18 0.75)
+			(xy -6.18 -8.6) (xy -7.83 -8.6) (xy -7.83 -10.05) (xy -6.18 -10.05) (xy -6.18 -11.65)
+			(xy -7.83 -11.65)
+		)
+		(stroke
+			(width 0.1)
+			(type solid)
+		)
+		(fill no)
+		(layer "F.Fab")
+	)
+	(fp_line
+		(start -9 -10.05)
+		(end 15.34 -10.05)
+		(stroke
+			(width 0.1)
+			(type dash)
+		)
+		(layer "F.Fab")
+	)
+	(fp_text user "board edge"
+		(at 3.17 -10.8 0)
+		(layer "F.Fab")
+		(effects
+			(font
+				(size 0.6 0.6)
+				(thickness 0.09)
+			)
+		)
+	)
+	(fp_line
+		(start -7.95 -9.85)
+		(end -7.95 -8.48)
+		(stroke
+			(width 0.12)
+			(type solid)
+		)
+		(layer "F.SilkS")
+	)
+	(fp_line
+		(start -7.95 -8.48)
+		(end -6.3 -8.48)
+		(stroke
+			(width 0.12)
+			(type solid)
+		)
+		(layer "F.SilkS")
+	)
+	(fp_line
+		(start -6.3 -8.48)
+		(end -6.3 0.87)
+		(stroke
+			(width 0.12)
+			(type solid)
+		)
+		(layer "F.SilkS")
+	)
+	(fp_line
+		(start -6.3 0.87)
+		(end -1.95 0.87)
+		(stroke
+			(width 0.12)
+			(type solid)
+		)
+		(layer "F.SilkS")
+	)
+	(fp_line
+		(start 1.95 0.87)
+		(end 6.65 0.87)
+		(stroke
+			(width 0.12)
+			(type solid)
+		)
+		(layer "F.SilkS")
+	)
+	(fp_line
+		(start 10.55 0.87)
+		(end 12.64 0.87)
+		(stroke
+			(width 0.12)
+			(type solid)
+		)
+		(layer "F.SilkS")
+	)
+	(fp_line
+		(start 12.64 0.87)
+		(end 12.64 -8.48)
+		(stroke
+			(width 0.12)
+			(type solid)
+		)
+		(layer "F.SilkS")
+	)
+	(fp_line
+		(start 12.64 -8.48)
+		(end 14.29 -8.48)
+		(stroke
+			(width 0.12)
+			(type solid)
+		)
+		(layer "F.SilkS")
+	)
+	(fp_line
+		(start 14.29 -8.48)
+		(end 14.29 -9.85)
+		(stroke
+			(width 0.12)
+			(type solid)
+		)
+		(layer "F.SilkS")
+	)
+	(fp_poly
+		(pts
+			(xy -8.08 -14.1) (xy 14.42 -14.1) (xy 14.42 -8.35) (xy 12.77 -8.35) (xy 12.77 2)
+			(xy -6.43 2) (xy -6.43 -8.35) (xy -8.08 -8.35)
+		)
+		(stroke
+			(width 0.05)
+			(type solid)
+		)
+		(fill no)
+		(layer "F.CrtYd")
+	)
+	(pad "" np_thru_hole circle
+		(at -3.33 -6.5)
+		(size 3 3)
+		(drill 3)
+		(layers "*.Cu" "*.Mask")
+	)
+	(pad "" np_thru_hole circle
+		(at 9.67 -6.5)
+		(size 3 3)
+		(drill 3)
+		(layers "*.Cu" "*.Mask")
+	)
+	(pad "1" thru_hole circle
+		(at 0 0)
+		(size 3.5 3.5)
+		(drill 2)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no)
+	)
+	(pad "2" thru_hole circle
+		(at 8.6 0)
+		(size 3.5 3.5)
+		(drill 2)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no)
+	)
+	(embedded_fonts no)
+)
