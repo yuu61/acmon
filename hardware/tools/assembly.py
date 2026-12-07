@@ -58,7 +58,8 @@ NAME = "acmon-asm"
 ANCHOR = (103.5, 47.5)
 ORIGIN_ARG = f"{ANCHOR[0]}x{ANCHOR[1]}mm"
 
-# 重ね方（hardware/README.md）: Pi ― スペーサ 11mm ― HAT ― スペーサ 12mm ― 電源基板
+# 重ね方: Pi ― スペーサ 11mm ― HAT ― スペーサ 12mm ― 電源基板
+# （docs/ハードウェア設計.md §2）
 GAP_PI = 11.0
 GAP_PWR = 12.0
 # Pi 4 の基板の厚さ（仮。機構図に記載が無い）

@@ -91,7 +91,7 @@ ZMPT_WINDOW = 0.2
 SUPPLY_MIN = 4.8
 SUPPLY_DIVIDER = 2.0
 
-# 設計の目標（design.py のメモ・README の値）
+# 設計の目標（design.py のメモ・docs/ハードウェア設計.md の値）
 LINE_V = 100.0
 ZMPT_GAIN = 4.4  # 1 + 68k/20k
 # ZMPT101B（Zeming のデータシート）: 定格の入出力電流 2 mA、直線性 0.2% 以内は
@@ -118,7 +118,7 @@ FLAT_TOL = 0.01
 GAIN_TOL = 0.01
 LIMIT_TOL = 0.02
 KICK_LIMIT = 0.05e-2
-DIP_MUST = 2e-3  # README の「数 ms の落ち込みも数えられる」
+DIP_MUST = 2e-3  # docs/ソフトウェア設計.md §4.3 の「数 ms の落ち込みも残る」
 # サージ: J3（9VAC 入力）に入る想定のパルス（立ち上がり 1 µs・立ち下がり 10 µs・
 # 幅 50 µs）。±300 V で判定し、±1000 V は参考（ダイオードの電流が VF 表の範囲
 # 150 mA を超え、モデルの外挿になる）。電源あり（Pi 動作中）と無し（Pi 停止中）の両方

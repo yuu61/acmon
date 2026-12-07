@@ -18,7 +18,7 @@
   <基板>-layout-bottom.svg 裏面の配線図（裏から見た向きなので左右反転）
 CPL の回転角は KiCad の値に domain.fabrication.ROTATION_OFFSETS の補正を足したもの。
 補正は資料間で食い違うため、JLC の発注画面のプレビューでピン 1 位置を確認すること
-（確認表は hardware/README.md）。
+（確認表は docs/製造と組立.md）。
 
 発注の規則（どの部品を JLC に実装させるか、BOM のまとめ方、回転の補正）は
 domain.fabrication、kicad-cli と CSV の書き出しは infrastructure にある。
