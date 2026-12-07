@@ -15,13 +15,28 @@
 | `acmon-hat/` / `acmon-pwr/` | KiCad 10 プロジェクト（回路図・基板・設計ルール `*.kicad_dru`） |
 | `acmon-hat/acmon.kicad_sym` | KiCad 標準に無いシンボル（PCM1808、Vref ピンを power_out にした REF2030）。手で保守する |
 | `acmon-hat/acmon.3dshapes/` | HAT の J3 に立てるピンヘッダ（中央のピンを抜いた 1×3）の 3D モデル。`make asm` が作り直し、`pcb_layout.py` の `MODELS` が指す |
-| `acmon-pwr/acmon.kicad_sym`、`acmon-pwr/acmon.pretty/` | Block AVB・Ag5405 のシンボルとフットプリント、TI の推奨パターンにした Q3A。手で保守する |
+| `acmon-pwr/acmon.3dshapes/` | `make asm` で生成する T1・絶縁シム、T2、裏面ソケット・シムの簡易 STEP。基板単体と組立で共用する。`local/` には配布 STEP を置く（下の「配布 STEP」） |
+| `acmon-pwr/acmon.kicad_sym`、`acmon-pwr/acmon.pretty/` | Block AVB・Ag5405 のシンボルとフットプリント、IEC C8 インレット、TI 推奨パターンの Q3A |
 | `fab/acmon-*-gerber.zip` | 製造データ（ガーバーとドリル） |
 | `fab/acmon-*-bom-jlc.csv` / `-cpl-jlc.csv` | JLC 実装部品の BOM と座標 |
 | `fab/acmon-*-bom-full.csv` | 手はんだ部品・テストポイントを含む全部品表 |
 | `fab/acmon-*-sch.pdf` | 回路図 |
 | `fab/acmon-*-3d*.png`、`fab/acmon-*-layout-*.svg` | 3D 外観（斜め・真上・裏面）と配線図（表面・裏面。裏面は裏から見た向き） |
-| `fab/acmon-asm-3d*.png` | 重ねた完成予想（左手前・右手前・正面）。Pi 4、3D モデルの無い部品、スペーサは外形と高さだけの箱 |
+| `fab/acmon-asm-3d*.png` | 重ねた完成予想（左手前・右手前・正面）。Pi 4 の部品とスペーサは外形と高さの簡易モデル |
+
+### 配布 STEP
+
+電源基板の J4・F1・U2 の 3D モデルには、SamacSys とメーカーが配布する STEP を使う。SamacSys のモデルは同梱の
+`license.txt` で部品ライブラリとしての再配布が禁じられ、Silvertel の STEP は再配布の条件を確かめていないので、
+どちらもリポジトリには入れず、`acmon-pwr/acmon.3dshapes/local/` に置く。ダウンロードしたライブラリは `vendor-local/` に
+置く（どちらも `.gitignore` で除外）。基板データはこの置き場所を決め打ちで参照するので、ファイルが無い環境でも生成される
+基板データは同じで、3D にその部品が写らないだけになる。
+
+| `local/` のファイル | 部品 | 元 |
+|---|---|---|
+| `4300.0104.stp` | J4 | SamacSys の 4300.0104 のライブラリの `4300.0104/3D/4300.0104.stp`（そのまま） |
+| `0031.3551-assembled.stp` | F1 | SamacSys の 0031.3551 のライブラリの STEP。基板を貫通した端子の突出を 1.0 mm に切りそろえたもの |
+| `Ag5400_simplified.step` | U2 | Silvertel が配布する Ag5400 の STEP（そのまま） |
 
 ## 生成と検査
 

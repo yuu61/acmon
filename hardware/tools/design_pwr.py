@@ -23,7 +23,7 @@ __all__ = ["NOTES", "NOTES_POS", "PARTS", "TEXTS", "TITLE_BLOCK", "G"]
 PARTS: list[Part] = []
 
 FP_R0603 = "Resistor_SMD:R_0603_1608Metric"
-FP_R0414 = "Resistor_THT:R_Axial_DIN0414_L11.9mm_D4.5mm_P15.24mm_Horizontal"
+FP_R0414 = "Resistor_THT:R_Axial_DIN0414_L11.9mm_D4.5mm_P5.08mm_Vertical"
 FP_SOCK = "Connector_PinSocket_2.54mm:PinSocket_1x{n:02d}_P2.54mm_Vertical"
 
 
@@ -83,22 +83,20 @@ def tp(ref: str, at: tuple[float, float], net: str) -> Part:
 # ==========================================================================
 # A. AC100V 入力 → ヒューズ（一次側。ここから F1・T1・R1/R2・T2 の一次まで）
 # ==========================================================================
-# 筐体の IEC C8 インレットからの線を受ける。C8 は極性が無いので L/N を区別しない
-# （AC1 = ヒューズを通す側、AC2 = 他方）。端子台は 1 番（左）をヒューズ側、2 番（右）を
-# AC2 にする（左隣の F1 の後ろのピンへ最短でつなぎ、AC2 は右から T1・R2 へ回すため）。
+# J4 は基板端の IEC C8 インレット。AC1_IN 側を F1 に通す。
 add(
     Part(
         "J4",
         "Connector_Generic:Conn_01x02",
-        "AC100V",
-        "TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-1,5-2-5.08_1x02_P5.08mm_Horizontal",
+        "AC100V IEC C8",
+        "acmon:IEC_C8_Inlet_Schurter_4300.0104_Horizontal",
         8,
         20,
         0,
         {"1": "AC1_IN", "2": "AC2"},
         mirror=True,
-        mpn="Phoenix Contact MKDS 1,5/2-5,08 (1715721)",
-        desc="AC100V 入力 端子台 2P 5.08mm（IEC C8 インレットから配線）",
+        mpn="Schurter 4300.0104",
+        desc="IEC C8 インレット 2.5A 250VAC（C7 電源コード用、基板実装）",
         assembly="HAND",
     ),
 )
@@ -116,8 +114,8 @@ add(
         19,
         90,
         {"1": "AC1_IN", "2": "AC1"},
-        mpn="Schurter FAB 0031.3551 + 5x20 T1.6A H（Schurter 0001.2506 など）",
-        desc="ヒューズホルダ（閉鎖型 250V 10A）+ 管ヒューズ 5x20 T1.6A 1500A@250V",
+        mpn="Schurter FAB 0031.3551 + Schurter SPT 0001.2506",
+        desc="閉鎖型ヒューズホルダー + 交換式 5x20 管ヒューズ T1.6A 1500A@250V",
         assembly="HAND",
     ),
 )
@@ -140,7 +138,7 @@ add(
         92,
         0,
         {"1": "POE1", "2": "POE2", "3": "POE3", "4": "POE4"},
-        mpn="2x2 ピンソケット 高さ8.5mm（J1 と同じ FH-2x20SG を 2x2 に切る）",
+        mpn="Samtec ESQ-102-44-G-D",
         desc="PoE 入力（裏面実装。HAT J6 の延長ピンに挿す。Pi J14 のセンタータップ）",
         assembly="HAND",
     ),
@@ -260,9 +258,8 @@ add(
         assembly="HAND",
     ),
 )
-# ADJ: -VDC との間に抵抗を入れると出力が上がる（データシート 2.3.2 Table 4: 開放で
-# 5.0V、0Ω で 5.8V。途中の値の表は無い）。通常は未実装。実測の出力が低いときに値を
-# 決めて付ける
+# Table 4: ADJ と -VDC の間で昇圧、+VDC の間で降圧。出荷時は両方 DNP。
+# Pi を外した状態で TP3 と TP2 の間を測り、3.1 A 負荷で 5.12 V になる抵抗値を選ぶ。
 add(
     Part(
         "R4",
@@ -273,7 +270,21 @@ add(
         99,
         0,
         {"1": "ADJ", "2": "GND"},
-        desc="Ag5405 の出力電圧の調整用（ADJ - -VDC。未実装。実測して値を決める）",
+        desc="Ag5405 昇圧調整（ADJ と GND の間、R5 と択一。抵抗値は実測で選定）",
+        assembly="DNP",
+    ),
+)
+add(
+    Part(
+        "R5",
+        "Device:R",
+        "DNP",
+        FP_R0603,
+        104,
+        99,
+        0,
+        {"1": "ADJ", "2": "VPD"},
+        desc="Ag5405 降圧調整（ADJ と VPD の間、R4 と択一。抵抗値は実測で選定）",
         assembly="DNP",
     ),
 )
@@ -325,18 +336,9 @@ add(
         desc="N-ch MOSFET 30V 9.4mΩ@4.5V Vth≤1.9V（理想ダイオード、S が Ag5405 側）",
     ),
 )
-# 40 ピンの 5V の最悪値（HAT の LDO U5 は 4.63V 以上で安定化する。Pi が 3A 引くとき）:
-#   Ag5405 の出力 最小 4.75V（データシート 8.3 の Nominal Output Voltage、4.75〜5.25V）
-#   Q1 の降下 3A × 9.4mΩ（VGS 4.5V・25°C の最大。高温では増える）≈ 0.03V
-#   J1 の接点（5V 2 本・GND 8 本）3A × 12.5mΩ ≈ 0.04V。1 接点 20mΩ は HAT の
-#   スタッキングヘッダ（Adafruit #2223）の図面の最大値で、このソケットの値は未確認
-#   リップル 40mVp-p（データシートの typ。最大値は無い）の谷 ≈ 0.02V
-#   → HAT の J1 で 4.66V。Pi 側はさらに HAT と Pi の間の接点の分（約 0.04V）下がって
-#   約 4.62V（Pi の低電圧警告の閾値 4.63V ±5% の中心をわずかに下回る）。典型値（5.0V）
-#   なら Pi 側で約 4.87V。最悪値に近い個体は R4（ADJ）で上げる
-# 3A は Pi 4 Model B の推奨電源容量（USB 機器の合計の上限 1.2A を含む。ボード単体の
-# 典型は 600mA）。USB 機器なしの典型 600mA なら、Q1 と接点の降下が 1/5 になり Pi 側で
-# 約 4.71V（Ag5405 が最小 4.75V のとき）
+# 802.3at Class 4、Pi 3.0 A + HAT 0.1 A。TP3 で 5.12 V に調整し、Q1、銅箔と
+# 2 段のコネクタを含め、TP3 から Pi の往復を 40 mΩ 以下（3.1 A で 124 mV 以下）にする。
+# Pi の 5V ピンの合格範囲は 4.90〜5.25 V。負荷急変を含めて実機で測る。
 # データシートの最小値: VCAP 0.1µF（Ciss の 10 倍以上）、入力 22nF、出力 100nF
 cap("C1", "100n", (62, 19, 0), ("VCAP", "VPD"))
 cap("C2", "10u", (44, 26.5, 0), ("VPD", "GND"), fp=FP_C0805)
@@ -365,7 +367,7 @@ add(
         30,
         0,
         J1_NETS,
-        mpn="2x20 ピンソケット 高さ8.5mm（秋月 FH-2x20SG / LCSC C5124634）",
+        mpn="Samtec ESQ-120-44-G-D",
         desc="40 ピン メス 2x20（裏面実装。HAT のスタッキングヘッダに挿す）",
         assembly="HAND",
     ),
@@ -415,7 +417,7 @@ add(
         # HAT J3 の 2 穴（5.08mm 間隔）に立てる 1x3 ヘッダ（中央のピンを抜く）を受ける。
         # 2 番は無接続
         {"1": "AC9_A", "2": None, "3": "AC9_B"},
-        mpn="1x3 ピンソケット 高さ8.5mm（秋月 FH-1x3SG/RH）",
+        mpn="Samtec ESQ-103-44-G-S",
         desc=(
             "9VAC 出力（裏面実装。HAT J3 のヘッダに挿す。極性なし。"
             "3 番が HAT の GND（HAT J3 の 2 番）に当たる）"
@@ -486,7 +488,7 @@ add(
         0,
         # HAT J2 と同じ並び。1 番（HAT の 5V）はこちらでは無接続
         {"1": None, "2": "ZMPT_OUT", "3": "ZMPT_RET", "4": "ZMPT_RET"},
-        mpn="1x4 ピンソケット 高さ8.5mm（秋月 FH-1x4SG/RH）",
+        mpn="Samtec ESQ-104-44-G-S",
         desc="ZMPT 出力（裏面実装。HAT J2 のヘッダに挿す。1=無接続 2=OUT 3,4=RET）",
         assembly="HAND",
     ),
@@ -495,7 +497,7 @@ add(
 # ==========================================================================
 # F. 取付穴（HAT と同じ 4 か所 + 上の張り出し）
 # ==========================================================================
-for _i, _x in enumerate((90, 96, 102, 108, 114), start=1):
+for _i, _x in enumerate((90, 96, 102, 108), start=1):
     add(
         Part(
             f"H{_i}",
@@ -512,7 +514,7 @@ for _i, _x in enumerate((90, 96, 102, 108, 114), start=1):
     )
 
 TEXTS = [
-    (4, 6, "A. AC100V 入力（一次側）", 2.0),
+    (4, 6, "A. AC100V 入力（IEC C8、一次側）", 2.0),
     (50, 6, "C. 理想ダイオード → Pi の 5V", 2.0),
     (96, 6, "D. Raspberry Pi 40ピン（裏面ソケット）", 2.0),
     (4, 38, "E. 測定用トランス（二次は HAT へ。この基板の GND とは別）", 2.0),
@@ -524,12 +526,14 @@ NOTES = (
     "設計メモ\n"
     "・この基板は AC100V（一次側）を扱う。一次側の銅箔と二次側の銅箔・取付金具の\n"
     "  距離は 6mm 以上（acmon-pwr.kicad_dru で検査）。\n"
-    "・HAT の上にスペーサ 12mm で重ね、40 ピンは HAT のスタッキングヘッダ\n"
+    "・HAT の上にスペーサ 25mm で重ね、40 ピンは HAT のスタッキングヘッダ\n"
     "  （延長ピン）に裏面のソケットで挿す。5V は 2・4 番、GND は 8 本。\n"
     "・PoE（J5・ブリッジ・フィルタ・Ag5405 の入力側）とほかの銅箔は 2mm 以上\n"
     "  （設計上の目標）。Ag5405 の 1 番から 15.3〜42.1mm は絶縁バリアの禁止域。\n"
     "・AT-DET は使わない。LLDP で Type 2 を確認するまで 15.4W に制限する PSE がある\n"
     "  （データシート 2.2.3）。\n"
+    "・Pi 3.0A + HAT 0.1A は 802.3at Class 4。TP3 と TP2 の間を 5.12V に調整する。\n"
+    "  R4 で昇圧、R5 で降圧。どちらも DNP、調整時は必要な片方だけを実装。\n"
     "・ZMPT101B: 一次 29.4k×2（L/N 各 1 本）、負担 100Ω。100V で 0.170Vrms。\n"
     "  HAT 側の利得で ADC 入力を今までと同じ 0.75Vrms/100V に合わせる。\n"
     "・測定系の二次（ZMPT_OUT/RET、AC9_A/B）はこの基板の GND に落とさない。"
@@ -538,7 +542,7 @@ NOTES_POS = (100, 78)
 # 電源シンボルと PWR_FLAG（ネット, x, y）。+5V は FET（受動素子）の先なので PWR_FLAG を
 # 置く（GND と VPD は Ag5405 の出力ピンが駆動する）
 SUPPLY_FLAGS: list[tuple[str, float, float]] = [("+5V", 90, 22)]
-# AC1/AC2 は端子台（受動素子）経由で基板の外から来る
+# AC1/AC2 は IEC C8 インレット経由で基板の外から来る
 PWR_FLAG_NETS: list[tuple[str, float, float]] = [("AC1", 12, 28), ("AC2", 18, 28)]
 
 TITLE_BLOCK = {

@@ -85,7 +85,7 @@ def setup_rules(board: pcbnew.BOARD) -> None:
     """JLCPCB 2 層標準の製造能力に余裕を持たせた設計ルール。"""
     ds = board.GetDesignSettings()
     ds.SetCopperLayerCount(2)
-    ds.SetBoardThickness(MM(1.6))
+    ds.SetBoardThickness(MM(getattr(layout, "THICKNESS", 1.6)))
     ds.m_TrackMinWidth = MM(0.15)
     ds.m_MinClearance = MM(0.15)
     ds.m_ViasMinSize = MM(0.5)
@@ -428,11 +428,13 @@ def _models(fp: pcbnew.FOOTPRINT, ref: str) -> None:
     models = getattr(layout, "MODELS", {}).get(ref)
     if models is None:
         return
+    rotation = getattr(layout, "MODEL_ROTATIONS", {}).get(ref, (0, 0, 0))
     fp.Models().clear()
     for path, (x, y, z) in models:
         m = pcbnew.FP_3DMODEL()
         m.m_Filename = path
         m.m_Offset = pcbnew.VECTOR3D(x, y, z)
+        m.m_Rotation = pcbnew.VECTOR3D(*rotation)
         fp.Models().push_back(m)
 
 
@@ -442,6 +444,10 @@ def _place(fp: pcbnew.FOOTPRINT, ref: str) -> None:
     if ref in layout.BOTTOM:
         fp.Flip(pt(x, y), pcbnew.FLIP_DIRECTION_LEFT_RIGHT)
     fp.SetOrientationDegrees(rot)
+    drill = getattr(layout, "DRILLS", {}).get(ref)
+    if drill is not None:
+        for pad in fp.Pads():
+            pad.SetDrillSize(pt(drill, drill))
 
 
 def build() -> pcbnew.BOARD:

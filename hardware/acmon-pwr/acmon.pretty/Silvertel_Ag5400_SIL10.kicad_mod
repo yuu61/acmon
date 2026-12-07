@@ -6,7 +6,7 @@
 	(descr "Silvertel Ag5400 系 PoE 受電モジュール（SIL-10、57.3x14mm、Ag5405/Ag5412/Ag5424）。ピン 1-6 と 7-10 は 2.54 ピッチ、6-7 間 30.48mm、穴 1.1mm（推奨）。コートヤードはデータシートの部品禁止域（長さ 62mm）と本体の厚さ（ピン列から 6mm 側へ 9mm、反対側へ 3.6/12.1/5.6mm）。1 番から 15.3〜42.1mm は絶縁バリアの禁止域（配線・ビア・ベタ不可）。Ag5400 データシート V1.3 Figure 12・14")
 	(tags "PoE PD module Silvertel Ag5400 Ag5405 SIL")
 	(property "Reference" "REF**"
-		(at 0 -10.6 0)
+		(at 7 6.1 0)
 		(layer "F.SilkS")
 		(uuid "062d1667-132c-537d-9b34-65dd399dc495")
 		(effects
@@ -144,7 +144,7 @@
 	)
 	(fp_line
 		(start 52.34 -9.15)
-		(end 52.34 5.75)
+		(end 52.34 5.25)
 		(stroke
 			(width 0.12)
 			(type solid)
@@ -153,8 +153,8 @@
 		(uuid "c1e047da-dbcd-5e5b-bcb3-df149ebc5daf")
 	)
 	(fp_line
-		(start 52.34 5.75)
-		(end 36.94 5.75)
+		(start 52.34 5.25)
+		(end 36.94 5.25)
 		(stroke
 			(width 0.12)
 			(type solid)
@@ -163,7 +163,7 @@
 		(uuid "3ca2688e-265a-5ef1-8ef0-133082a02d45")
 	)
 	(fp_line
-		(start 36.94 5.75)
+		(start 36.94 5.25)
 		(end 36.94 12.25)
 		(stroke
 			(width 0.12)
@@ -436,4 +436,15 @@
 		)
 	)
 	(embedded_fonts no)
+	(model "${KIPRJMOD}/acmon.3dshapes/local/Ag5400_simplified.step"
+		(offset
+			(xyz 0 2.8575 1.28)
+		)
+		(scale
+			(xyz 1 1 1)
+		)
+		(rotate
+			(xyz -90 0 0)
+		)
+	)
 )

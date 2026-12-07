@@ -19,6 +19,8 @@
   直列の負担抵抗）。一次巻線の抵抗、比誤差・位相誤差、励磁電流は入れない
   （-zmpt-cal で校正する分）
 - 9VAC（電源基板の測定用トランス Block AVB の二次）: 理想の正弦波源
+- PoE: 公称 48 V の DC 入力を整流して定電力負荷へ供給し、5V 側は調整済み TP3 の
+  電圧範囲を与えて配線・接点・Q1 の降下を調べる。Ag5405 の起動・負荷過渡応答は実測する。
 
 使い方: python sim.py   （結果の表を出し、不合格があれば終了コード 1）
 """
@@ -29,6 +31,7 @@ import math
 import re
 import sys
 from dataclasses import dataclass, replace
+from itertools import permutations
 from typing import TYPE_CHECKING
 
 import design
@@ -858,6 +861,119 @@ def surge_checks(ng: spice.Ngspice) -> list[Result]:
     return out
 
 
+def poe_input(
+    ng: spice.Ngspice, parts: dict[str, design.Part], v_j5: float, power: float
+) -> tuple[float, float]:
+    """J5 の全入力ペア・極性で、U2 の最低入力電圧と J5 の最大消費電力を返す。"""
+    # DF06S の 25 °C の順方向特性の近似。L1〜L6 は各 0.15 Ω（DCR 最大）。
+    rectifier = [".model ddf D(Is=10n N=1.6 Rs=0.11)"]
+    for ref in ("BR1", "BR2"):
+        vp, vn, a, b = (node(parts[ref].pins[str(i)]) for i in range(1, 5))
+        rectifier.extend(
+            (
+                f"D{ref}a {a} {vp} ddf",
+                f"D{ref}b {b} {vp} ddf",
+                f"D{ref}c {vn} {a} ddf",
+                f"D{ref}d {vn} {b} ddf",
+            )
+        )
+    for ref in (f"L{i}" for i in range(1, 7)):
+        a, b = two_pin(parts[ref])
+        rectifier.append(f"R{ref} {a} {b} 0.15")
+    vp, vn = (node(parts["U2"].pins[i]) for i in ("1", "2"))
+    ports = (node(net) for net in parts["J5"].pins.values())
+    readings = []
+    for plus, minus in permutations(ports, 2):
+        ng.load(
+            [
+                "ACMON PoE+ input",
+                f"VJ5 {plus} {minus} {v_j5}",
+                f"VGND {minus} 0 0",
+                *rectifier,
+                f"BPD {vp} {vn} I={power:g}/max(v({vp},{vn}),30)",
+                ".end",
+            ]
+        )
+        ng.command("op")
+        readings.append(
+            (ng.scalar(vp) - ng.scalar(vn), -v_j5 * ng.scalar("vj5#branch"))
+        )
+    return min(v for v, _ in readings), max(w for _, w in readings)
+
+
+# PoE の入力電圧（J5）。公称の 48 V
+POE_V = 48.0
+
+
+def poe_checks(ng: spice.Ngspice) -> list[Result]:
+    """802.3at Class 4、Pi 3.0 A + HAT 0.1 A の電圧と電力を調べる。"""
+    parts = {p.ref: p for p in design_pwr.PARTS}
+    tp3_target = 5.12
+    pi_max, hat = 3.0, 0.1
+    pi_v_min, pi_v_max = 4.90, 5.25
+    r_max = 0.040
+    u2_vin_min, pd_w_max = 40.0, 25.5
+    # PWR の銅箔と ESQ 接点込みの 85 °C の概算 11.2 mΩ を 12 mΩ に切り上げる。
+    # HAT と Pi の接続は 1 接点 20 mΩ、5V 2 本、GND 8 本の並列で 12.5 mΩ。
+    r_pwr, r_hat_pi = 0.012, 0.0125
+    r_q1_hot = 0.0094 * 1.5  # VGS 4.5 V の 25 °C 最大値 × 高温の感度係数
+    resistance = r_pwr + r_hat_pi + r_q1_hot
+    results = [
+        Result(
+            "PoE+ 3.1 A の往復抵抗（高温側のモデル）",
+            f"{resistance * 1e3:.1f} mΩ / {(pi_max + hat) * resistance * 1e3:.1f} mV",
+            f"{r_max * 1e3:g} mΩ 以下",
+            resistance <= r_max,
+        )
+    ]
+    # 5.12 V ±30 mV を TP3 に与える。うち ±20 mV は Ag5405 の典型リップルの振幅。
+    # 負荷変動時も TP3 がこの範囲にある場合の、下流の降下を評価する。
+    for tp3 in (tp3_target - 0.03, tp3_target + 0.03):
+        out_caps = [
+            f"C{ref} qout 0 {num(parts[ref].value):g}" for ref in ("C4", "C5", "C6")
+        ]
+        ng.load(
+            [
+                "ACMON adjusted PoE+ output",
+                f"VTP3 tp3 0 {tp3:g}",
+                "VSENSE tp3 qin 0",
+                # LM74700 の典型 20 mV 順方向制御と Q1 の導通抵抗の大きい方。
+                f"BQ1 qin qout V=max(0.020,{r_q1_hot:g}*i(vsense))",
+                f"RPWR qout hat {r_pwr:g}",
+                f"RPI hat pi {r_hat_pi:g}",
+                f"IHAT hat 0 {hat:g}",
+                f"IPI pi 0 PWL(0 0.6 1m 0.6 1.005m {pi_max:g} 4m {pi_max:g} 4.005m 0)",
+                *out_caps,
+                ".end",
+            ]
+        )
+        ng.command("tran 1u 6m 0 1u")
+        trace = ng.real("pi")
+        results.append(
+            Result(
+                f"PoE+ TP3 {tp3:.2f} V / Pi 0.6→3.0→0 A",
+                f"Pi {min(trace):.3f}〜{max(trace):.3f} V",
+                f"{pi_v_min:.2f}〜{pi_v_max:.2f} V",
+                min(trace) >= pi_v_min and max(trace) <= pi_v_max,
+            )
+        )
+
+    input_power = (
+        (tp3_target + 0.03) * (pi_max + hat) / 0.85
+    )  # Ag5405 の効率を 85% と仮定
+    # 入力は PoE の公称 48 V で評価する（規格の下限 42.5 V は想定しない）。
+    v_u2, w_j5 = poe_input(ng, parts, POE_V, input_power)
+    results.append(
+        Result(
+            f"PoE+ J5 {POE_V:g} V / 12 通りの整流経路",
+            f"U2 最低 {v_u2:.2f} V / J5 最大 {w_j5:.2f} W",
+            f"U2 {u2_vin_min:g} V 以上 / J5 {pd_w_max:g} W 以下",
+            v_u2 >= u2_vin_min and w_j5 <= pd_w_max,
+        )
+    )
+    return results
+
+
 def main() -> int:
     """全項目を実行して表を出す。"""
     ng = spice.Ngspice()
@@ -871,6 +987,7 @@ def main() -> int:
         kick_checks,
         dip_checks,
         surge_checks,
+        poe_checks,
     ):
         results += check(ng)
     for r in results:

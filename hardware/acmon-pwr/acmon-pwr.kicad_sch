@@ -5523,7 +5523,7 @@
 				)
 			)
 		)
-		(property "Value" "AC100V"
+		(property "Value" "AC100V IEC C8"
 			(at 20.32 55.88 0)
 			(effects
 				(font
@@ -5531,7 +5531,7 @@
 				)
 			)
 		)
-		(property "Footprint" "TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-1,5-2-5.08_1x02_P5.08mm_Horizontal"
+		(property "Footprint" "acmon:IEC_C8_Inlet_Schurter_4300.0104_Horizontal"
 			(at 20.32 50.8 0)
 			(effects
 				(font
@@ -5549,7 +5549,7 @@
 				(hide yes)
 			)
 		)
-		(property "Description" "AC100V 入力 端子台 2P 5.08mm（IEC C8 インレットから配線）"
+		(property "Description" "IEC C8 インレット 2.5A 250VAC（C7 電源コード用、基板実装）"
 			(at 20.32 50.8 0)
 			(effects
 				(font
@@ -5567,7 +5567,7 @@
 				(hide yes)
 			)
 		)
-		(property "MPN" "Phoenix Contact MKDS 1,5/2-5,08 (1715721)"
+		(property "MPN" "Schurter 4300.0104"
 			(at 20.32 50.8 0)
 			(effects
 				(font
@@ -5643,7 +5643,7 @@
 				(hide yes)
 			)
 		)
-		(property "Description" "ヒューズホルダ（閉鎖型 250V 10A）+ 管ヒューズ 5x20 T1.6A 1500A@250V"
+		(property "Description" "閉鎖型ヒューズホルダー + 交換式 5x20 管ヒューズ T1.6A 1500A@250V"
 			(at 40.64 48.26 0)
 			(effects
 				(font
@@ -5661,7 +5661,7 @@
 				(hide yes)
 			)
 		)
-		(property "MPN" "Schurter FAB 0031.3551 + 5x20 T1.6A H（Schurter 0001.2506 など）"
+		(property "MPN" "Schurter FAB 0031.3551 + Schurter SPT 0001.2506"
 			(at 40.64 48.26 0)
 			(effects
 				(font
@@ -5755,7 +5755,7 @@
 				(hide yes)
 			)
 		)
-		(property "MPN" "2x2 ピンソケット 高さ8.5mm（J1 と同じ FH-2x20SG を 2x2 に切る）"
+		(property "MPN" "Samtec ESQ-102-44-G-D"
 			(at 25.4 233.68 0)
 			(effects
 				(font
@@ -7115,7 +7115,7 @@
 				(hide yes)
 			)
 		)
-		(property "Description" "Ag5405 の出力電圧の調整用（ADJ - -VDC。未実装。実測して値を決める）"
+		(property "Description" "Ag5405 昇圧調整（ADJ と GND の間、R5 と択一。抵抗値は実測で選定）"
 			(at 243.84 251.46 0)
 			(effects
 				(font
@@ -7161,6 +7161,100 @@
 			(project "acmon-pwr"
 				(path "/41313ea4-9ec7-56f9-8588-53f3a2e11bab"
 					(reference "R4")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
+		(lib_id "Device:R")
+		(at 264.16 251.46 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp yes)
+		(uuid "a479fa10-013f-5cf8-92ea-d48dc46075dd")
+		(property "Reference" "R5"
+			(at 268.605 250.19 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "DNP"
+			(at 268.605 252.73 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "Resistor_SMD:R_0603_1608Metric"
+			(at 264.16 251.46 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Datasheet" ""
+			(at 264.16 251.46 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Description" "Ag5405 降圧調整（ADJ と VPD の間、R4 と択一。抵抗値は実測で選定）"
+			(at 264.16 251.46 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "LCSC" ""
+			(at 264.16 251.46 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "MPN" ""
+			(at 264.16 251.46 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Assembly" "DNP"
+			(at 264.16 251.46 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(pin "1"
+			(uuid "c00e306c-0507-5fc4-bc82-72556b067b0d")
+		)
+		(pin "2"
+			(uuid "b0f3973c-e5c2-565f-b0b8-27a1e98dcba2")
+		)
+		(instances
+			(project "acmon-pwr"
+				(path "/41313ea4-9ec7-56f9-8588-53f3a2e11bab"
+					(reference "R5")
 					(unit 1)
 				)
 			)
@@ -8395,7 +8489,7 @@
 				(hide yes)
 			)
 		)
-		(property "MPN" "2x20 ピンソケット 高さ8.5mm（秋月 FH-2x20SG / LCSC C5124634）"
+		(property "MPN" "Samtec ESQ-120-44-G-D"
 			(at 264.16 76.2 0)
 			(effects
 				(font
@@ -8742,7 +8836,7 @@
 				(hide yes)
 			)
 		)
-		(property "MPN" "1x3 ピンソケット 高さ8.5mm（秋月 FH-1x3SG/RH）"
+		(property "MPN" "Samtec ESQ-103-44-G-S"
 			(at 116.84 116.84 0)
 			(effects
 				(font
@@ -8803,7 +8897,7 @@
 				)
 			)
 		)
-		(property "Footprint" "Resistor_THT:R_Axial_DIN0414_L11.9mm_D4.5mm_P15.24mm_Horizontal"
+		(property "Footprint" "Resistor_THT:R_Axial_DIN0414_L11.9mm_D4.5mm_P5.08mm_Vertical"
 			(at 35.56 157.48 0)
 			(effects
 				(font
@@ -8897,7 +8991,7 @@
 				)
 			)
 		)
-		(property "Footprint" "Resistor_THT:R_Axial_DIN0414_L11.9mm_D4.5mm_P15.24mm_Horizontal"
+		(property "Footprint" "Resistor_THT:R_Axial_DIN0414_L11.9mm_D4.5mm_P5.08mm_Vertical"
 			(at 35.56 172.72 0)
 			(effects
 				(font
@@ -9225,7 +9319,7 @@
 				(hide yes)
 			)
 		)
-		(property "MPN" "1x4 ピンソケット 高さ8.5mm（秋月 FH-1x4SG/RH）"
+		(property "MPN" "Samtec ESQ-104-44-G-S"
 			(at 121.92 162.56 0)
 			(effects
 				(font
@@ -9611,94 +9705,6 @@
 			(project "acmon-pwr"
 				(path "/41313ea4-9ec7-56f9-8588-53f3a2e11bab"
 					(reference "H4")
-					(unit 1)
-				)
-			)
-		)
-	)
-	(symbol
-		(lib_id "Mechanical:MountingHole")
-		(at 289.56 152.4 0)
-		(unit 1)
-		(exclude_from_sim no)
-		(in_bom no)
-		(on_board yes)
-		(dnp no)
-		(uuid "93e6b4eb-fe8a-5077-9db0-4d1cbe677bdd")
-		(property "Reference" "H5"
-			(at 289.56 147.32 0)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-			)
-		)
-		(property "Value" "M2.5"
-			(at 289.56 149.225 0)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-			)
-		)
-		(property "Footprint" "MountingHole:MountingHole_2.7mm_M2.5"
-			(at 289.56 152.4 0)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(hide yes)
-			)
-		)
-		(property "Datasheet" ""
-			(at 289.56 152.4 0)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(hide yes)
-			)
-		)
-		(property "Description" ""
-			(at 289.56 152.4 0)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(hide yes)
-			)
-		)
-		(property "LCSC" ""
-			(at 289.56 152.4 0)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(hide yes)
-			)
-		)
-		(property "MPN" ""
-			(at 289.56 152.4 0)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(hide yes)
-			)
-		)
-		(property "Assembly" "NONE"
-			(at 289.56 152.4 0)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(hide yes)
-			)
-		)
-		(instances
-			(project "acmon-pwr"
-				(path "/41313ea4-9ec7-56f9-8588-53f3a2e11bab"
-					(reference "H5")
 					(unit 1)
 				)
 			)
@@ -11792,6 +11798,27 @@
 	)
 	(wire
 		(pts
+			(xy 264.16 255.27)
+			(xy 264.16 257.81)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "66ccd3c0-6162-50ce-a561-bd8e61ad190a")
+	)
+	(label "VPD"
+		(at 264.16 257.81 270)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify right bottom)
+		)
+		(uuid "5650c33e-c8cf-5dc4-bb5b-4161b5be8edb")
+	)
+	(wire
+		(pts
 			(xy 129.54 60.96)
 			(xy 127 60.96)
 		)
@@ -11939,6 +11966,27 @@
 	)
 	(wire
 		(pts
+			(xy 243.84 247.65)
+			(xy 264.16 247.65)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "17cb8e66-8a83-5e4c-8561-b776497c4420")
+	)
+	(label "ADJ"
+		(at 245.11 247.65 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left bottom)
+		)
+		(uuid "6e9db89b-b288-5d2d-89f4-dab0ab3aaec0")
+	)
+	(wire
+		(pts
 			(xy 210.82 238.76)
 			(xy 213.36 238.76)
 		)
@@ -11957,27 +12005,6 @@
 			(justify left bottom)
 		)
 		(uuid "934cf3d7-30ec-5d60-bc9a-d81ae6ea0d8f")
-	)
-	(wire
-		(pts
-			(xy 243.84 247.65)
-			(xy 243.84 245.11)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "770fa5e0-e142-53fc-84e2-b2c8fbb11097")
-	)
-	(label "ADJ"
-		(at 243.84 245.11 90)
-		(effects
-			(font
-				(size 1.27 1.27)
-			)
-			(justify left bottom)
-		)
-		(uuid "e07d2789-15fd-54f0-a6b6-6885dad31178")
 	)
 	(wire
 		(pts
@@ -13008,7 +13035,7 @@
 		)
 		(uuid "731839b2-decb-593d-b7ed-09a7030296d4")
 	)
-	(text "A. AC100V 入力（一次側）"
+	(text "A. AC100V 入力（IEC C8、一次側）"
 		(exclude_from_sim no)
 		(at 10.16 15.24 0)
 		(effects
@@ -13019,7 +13046,7 @@
 			)
 			(justify left bottom)
 		)
-		(uuid "953f3848-8132-55c9-9769-e7fe8b770021")
+		(uuid "0fce4ca0-999b-5a14-9c7b-f7f7e5dfd55b")
 	)
 	(text "C. 理想ダイオード → Pi の 5V"
 		(exclude_from_sim no)
@@ -13086,7 +13113,7 @@
 		)
 		(uuid "39156c4c-7166-5210-a256-554be25f3c25")
 	)
-	(text "設計メモ\n・この基板は AC100V（一次側）を扱う。一次側の銅箔と二次側の銅箔・取付金具の\n  距離は 6mm 以上（acmon-pwr.kicad_dru で検査）。\n・HAT の上にスペーサ 12mm で重ね、40 ピンは HAT のスタッキングヘッダ\n  （延長ピン）に裏面のソケットで挿す。5V は 2・4 番、GND は 8 本。\n・PoE（J5・ブリッジ・フィルタ・Ag5405 の入力側）とほかの銅箔は 2mm 以上\n  （設計上の目標）。Ag5405 の 1 番から 15.3〜42.1mm は絶縁バリアの禁止域。\n・AT-DET は使わない。LLDP で Type 2 を確認するまで 15.4W に制限する PSE がある\n  （データシート 2.2.3）。\n・ZMPT101B: 一次 29.4k×2（L/N 各 1 本）、負担 100Ω。100V で 0.170Vrms。\n  HAT 側の利得で ADC 入力を今までと同じ 0.75Vrms/100V に合わせる。\n・測定系の二次（ZMPT_OUT/RET、AC9_A/B）はこの基板の GND に落とさない。"
+	(text "設計メモ\n・この基板は AC100V（一次側）を扱う。一次側の銅箔と二次側の銅箔・取付金具の\n  距離は 6mm 以上（acmon-pwr.kicad_dru で検査）。\n・HAT の上にスペーサ 25mm で重ね、40 ピンは HAT のスタッキングヘッダ\n  （延長ピン）に裏面のソケットで挿す。5V は 2・4 番、GND は 8 本。\n・PoE（J5・ブリッジ・フィルタ・Ag5405 の入力側）とほかの銅箔は 2mm 以上\n  （設計上の目標）。Ag5405 の 1 番から 15.3〜42.1mm は絶縁バリアの禁止域。\n・AT-DET は使わない。LLDP で Type 2 を確認するまで 15.4W に制限する PSE がある\n  （データシート 2.2.3）。\n・Pi 3.0A + HAT 0.1A は 802.3at Class 4。TP3 と TP2 の間を 5.12V に調整する。\n  R4 で昇圧、R5 で降圧。どちらも DNP、調整時は必要な片方だけを実装。\n・ZMPT101B: 一次 29.4k×2（L/N 各 1 本）、負担 100Ω。100V で 0.170Vrms。\n  HAT 側の利得で ADC 入力を今までと同じ 0.75Vrms/100V に合わせる。\n・測定系の二次（ZMPT_OUT/RET、AC9_A/B）はこの基板の GND に落とさない。"
 		(exclude_from_sim no)
 		(at 254 198.12 0)
 		(effects

@@ -6,7 +6,7 @@
 	(descr "SCHURTER 4300.0104（2570-2210、IEC C8 インレット、サンドイッチ実装、基板端子、2.5A 250VAC、クラス II）。基板と平行に差し込む向き。原点 = 1 番の端子。寸法は SCHURTER 2570 データシートの 2570-2210 の図（PCB LAYOUT: 端子 Ø2 は本体の中心から -3.17/+5.43、間隔 8.6、ペグ Ø3 は ±6.5、前面からペグの列まで 7.35、ペグから端子の列まで 6.5）。本体 18.7 幅、フランジ 22 幅、前面から後端 14.6、基板からの高さ 13.8（フランジ 15）。基板の端は溝の奥（前面から 3.8mm）に合わせ、フランジと溝（パネル 1.5mm）は基板の外に出る。データシートの基板の厚さは 1.2mm（1.6mm でペグが掛かるかは未確認）。ペグは樹脂なので穴は NPTH")
 	(tags "IEC C8 appliance inlet Schurter 2570 4300.0104 THT")
 	(property "Reference" "REF**"
-		(at 3.17 3 0)
+		(at 6.8 4.7 0)
 		(layer "F.SilkS")
 		(effects
 			(font
@@ -92,7 +92,7 @@
 	)
 	(fp_line
 		(start -7.95 -8.48)
-		(end -6.3 -8.48)
+		(end -6.05 -8.48)
 		(stroke
 			(width 0.12)
 			(type solid)
@@ -100,8 +100,8 @@
 		(layer "F.SilkS")
 	)
 	(fp_line
-		(start -6.3 -8.48)
-		(end -6.3 0.87)
+		(start -6.05 -8.48)
+		(end -6.05 0.87)
 		(stroke
 			(width 0.12)
 			(type solid)
@@ -109,7 +109,7 @@
 		(layer "F.SilkS")
 	)
 	(fp_line
-		(start -6.3 0.87)
+		(start -6.05 0.87)
 		(end -1.95 0.87)
 		(stroke
 			(width 0.12)
@@ -188,17 +188,28 @@
 	)
 	(pad "1" thru_hole circle
 		(at 0 0)
-		(size 3.5 3.5)
+		(size 2.7 2.7)
 		(drill 2)
 		(layers "*.Cu" "*.Mask")
 		(remove_unused_layers no)
 	)
 	(pad "2" thru_hole circle
 		(at 8.6 0)
-		(size 3.5 3.5)
+		(size 2.7 2.7)
 		(drill 2)
 		(layers "*.Cu" "*.Mask")
 		(remove_unused_layers no)
 	)
 	(embedded_fonts no)
+	(model "${KIPRJMOD}/acmon.3dshapes/local/4300.0104.stp"
+		(offset
+			(xyz 3.17 11.75 7.5)
+		)
+		(scale
+			(xyz 1 1 1)
+		)
+		(rotate
+			(xyz -90 0 -180)
+		)
+	)
 )

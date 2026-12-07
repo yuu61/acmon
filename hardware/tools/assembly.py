@@ -3,12 +3,13 @@
   python tools/assembly.py
 
 2 枚の基板は同じ座標系で設計してある（HAT の外形 x 100..165, y 44..100 の上に電源基板
-x 100..185, y 20.5..100。取付穴 H1〜H4 と 40 ピンは同じ位置）。電源基板の .kicad_pcb を
-build/asm/ に写し、そこへ次の 3D モデルを高さ（z）だけずらして載せて、kicad-cli で描く。
+x 100..185, y 44..100。取付穴 H1〜H4 と 40 ピンは同じ位置）。
+電源基板を build/asm/ に写し、次の 3D モデルを高さ（z）だけずらして載せる。
 
 - HAT: kicad-cli で書き出した STEP（部品の 3D モデル込み）
-- 電源基板の 3D モデルの無い部品（T1 Block AVB、T2 ZMPT101B、U2 Ag5405）:
-  フットプリントの F.Fab の外形を部品の高さまで押し出した箱
+- 電源基板: KiCad 基板に付いたモデルを使う。T1・絶縁シム、T2 と裏面ソケットの
+  簡易 STEP はここで生成し、acmon-pwr/acmon.3dshapes/ に置く。J4・F1・U2 は配布 STEP を
+  acmon-pwr/acmon.3dshapes/local/ に置いたときだけ写る（README.md の「配布 STEP」）。
 - Pi 4、スペーサ、ねじ頭、HAT の J1・J6 の延長ピン: 外形と高さだけの箱（簡易モデル）
 
 HAT の J3（端子台のフットプリントの 2 穴に、端子台の代わりに立てる 1x3 ピンヘッダ。
@@ -22,7 +23,7 @@ acmon-hat/acmon.3dshapes/ に置く。HAT の基板データの J3 はこのモ�
 
 出力:
   fab/acmon-asm-3d.png        完成予想（左手前の斜め上から）
-  fab/acmon-asm-3d-right.png  完成予想（右手前から。Pi の USB・LAN の上の張り出し）
+  fab/acmon-asm-3d-right.png  完成予想（右手前から）
   fab/acmon-asm-3d-front.png  正面（各段の高さ）
   build/asm/acmon-asm.kicad_pcb  組立データ。KiCad で開いて 3D ビューア（Alt+3）で回せる
   build/asm/acmon-asm.step       組立の STEP（原点は H1 の中心、z = 0 は電源基板の裏面）
@@ -42,6 +43,15 @@ from typing import TYPE_CHECKING
 
 import kcli
 import sexpr
+from pcb_layout_pwr import (
+    BODY_MODELS,
+    HAT_GAP,
+    MODEL_DIR,
+    SOCKET_HEIGHT,
+    SOCKET_MODELS,
+    SOCKET_SHIM,
+    T1_SHIM,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -52,27 +62,26 @@ BUILD = ROOT / "build" / "asm"
 FAB = ROOT / "fab"
 HAT_PCB = ROOT / "acmon-hat" / "acmon-hat.kicad_pcb"
 PWR_PCB = ROOT / "acmon-pwr" / "acmon-pwr.kicad_pcb"
+PWR_MODEL_DIR = PWR_PCB.parent / MODEL_DIR
 NAME = "acmon-asm"
 
 # 載せるモデルの XY の原点（H1 の中心。2 枚とも同じ位置）
 ANCHOR = (103.5, 47.5)
 ORIGIN_ARG = f"{ANCHOR[0]}x{ANCHOR[1]}mm"
 
-# 重ね方: Pi ― スペーサ 11mm ― HAT ― スペーサ 12mm ― 電源基板
+# 重ね方: Pi ― スペーサ 11mm ― HAT ― スペーサ HAT_GAP ― 電源基板
 # （docs/ハードウェア設計.md §2）
 GAP_PI = 11.0
-GAP_PWR = 12.0
 # Pi 4 の基板の厚さ（仮。機構図に記載が無い）
 T_PI = 1.4
 # kicad-cli の STEP の基板本体は、指定の厚さから銅箔 2 層分（0.035mm × 2）を
 # 引いた厚さになる
 CU = 0.07
 
-# 3D モデルが無い部品の高さ（基板の表面から、mm）。出典は販売店・メーカーの製品ページ
+# 簡易モデルの高さ（実装面から、mm）。出典は販売店・メーカーの製品ページ
 STANDIN_HEIGHT = {
     "T1": 23.8,  # Block AVB 1,5/2/9（Block の製品ページ、Rapid Online）
     "T2": 18.6,  # ZMPT101B（実装高さの最大。販売店の値で、メーカーの図は未確認）
-    "U2": 14.0,  # Ag5405（SIL、57.3 × 14mm。Farnell・Mouser）
 }
 
 # Pi 4 の機構図（Raspberry Pi RP-008343-DS-1）の寸法（左下の角が原点、y は上向き、mm）。
@@ -234,25 +243,29 @@ def _loop(segs: list[tuple[Point, Point]]) -> list[Point]:
                 rest.pop(i)
                 break
         else:
-            msg = "F.Fab の外形が閉じていない"
+            msg = "Fab の外形が閉じていない"
             raise ValueError(msg)
     return pts
 
 
-def fab_outline(fp: list[sexpr.Node]) -> list[Point]:
-    """フットプリントの F.Fab の線がつくる最大の閉じた外形（基板の座標）。"""
+def fab_outline(fp: list[sexpr.Node], fab_layer: str) -> list[Point]:
+    """指定した Fab 層のポリゴンか、線がつくる最大の閉じた外形（部品座標）。"""
+    for g in sexpr.findall(fp, "fp_poly"):
+        if sexpr.find(g, "layer") == ["layer", fab_layer]:
+            pts = sexpr.find(g, "pts")
+            if pts is not None:
+                return [(float(str(xy[1])), float(str(xy[2]))) for xy in pts[1:]]
     segs = []
     for g in sexpr.findall(fp, "fp_line"):
         layer = sexpr.find(g, "layer")
-        if layer is not None and layer[1] == "F.Fab":
+        if layer is not None and layer[1] == fab_layer:
             segs.append((_xy(g, "start"), _xy(g, "end")))
     loops = []
     while segs:
         loop = _loop(segs)
         loops.append(loop)
         segs = [s for s in segs if not any(_near(s[0], p) for p in loop)]
-    best = max(loops, key=_area)
-    return [to_board(fp, x, y) for x, y in best]
+    return max(loops, key=_area)
 
 
 def pad_xy(fp: list[sexpr.Node]) -> list[Point]:
@@ -322,6 +335,7 @@ def box_step(box: Box, out: Path | None = None, origin: str = ORIGIN_ARG) -> Pat
         lines.append(_edge("gr_circle", f"(center {cx} {cy}) (end {cx + r} {cy})"))
     lines.append(")\n")
     pcb = BUILD / "parts" / f"{box.name}.kicad_pcb"
+    pcb.parent.mkdir(parents=True, exist_ok=True)
     pcb.write_text("".join(lines), encoding="utf-8")
     step = out or pcb.with_suffix(".step")
     args = ["--board-only", "--user-origin", origin, "-f", "-o", str(step)]
@@ -331,15 +345,12 @@ def box_step(box: Box, out: Path | None = None, origin: str = ORIGIN_ARG) -> Pat
     return step
 
 
-def header_models() -> list[Path]:
-    """HAT の J3 に立てるピンヘッダのモデル（樹脂とピン 1 本）を書く。"""
-    HAT_MODEL_DIR.mkdir(exist_ok=True)
-    body = Box(f"{HDR_NAME}_body", HDR_BODY_H, "black", [_block(HDR_PADS, 1.27)])
-    pin = [_block([(0.0, 0.0)], PIN_W / 2)]
-    height = HDR_TAIL + HDR_BODY_H + HDR_PIN_H
+def component_steps(boxes: list[Box], model_dir: Path) -> list[Path]:
+    """部品の原点を基準に STEP を書き出し、タイムスタンプを固定する。"""
+    model_dir.mkdir(exist_ok=True)
     out = []
-    for box in (body, Box(f"{HDR_NAME}_pin", height, "gold", polys=pin)):
-        step = box_step(box, HAT_MODEL_DIR / f"{box.name}.step", "0x0mm")
+    for box in boxes:
+        step = box_step(box, model_dir / f"{box.name}.step", "0x0mm")
         text = step.read_text(encoding="utf-8")
         text, n = _STAMP.subn(rf"\1'{STEP_STAMP}'", text, count=1)
         if n != 1:
@@ -348,6 +359,49 @@ def header_models() -> list[Path]:
         step.write_text(text, encoding="utf-8", newline="\n")
         out.append(step)
     return out
+
+
+def header_models() -> list[Path]:
+    """HAT の J3 に立てるピンヘッダのモデル（樹脂とピン 1 本）を書く。"""
+    body = Box(f"{HDR_NAME}_body", HDR_BODY_H, "black", [_block(HDR_PADS, 1.27)])
+    pin = [_block([(0.0, 0.0)], PIN_W / 2)]
+    height = HDR_TAIL + HDR_BODY_H + HDR_PIN_H
+    return component_steps(
+        [body, Box(f"{HDR_NAME}_pin", height, "gold", polys=pin)], HAT_MODEL_DIR
+    )
+
+
+def power_models() -> list[Path]:
+    """電源基板のフットプリントとパッドから簡易 3D モデルを作る。"""
+    pwr = footprints(_read(PWR_PCB))
+    parts = []
+    for ref, name in BODY_MODELS.items():
+        fp = pwr[ref]
+        back = sexpr.find(fp, "layer") == ["layer", "B.Cu"]
+        fab_layer = "B.Fab" if back else "F.Fab"
+        # 裏面フットプリントの Y を表面の部品座標に戻す。
+        # KiCad が STEP を載せるときに裏面向きへ反転させる。
+        outline = [(x, -y if back else y) for x, y in fab_outline(fp, fab_layer)]
+        parts.append(Box(name, STANDIN_HEIGHT[ref], "standin", [outline]))
+
+    # T1 は 2 列のピンに通したシムで支持する。列の間は F1 の端子の逃げになる。
+    t1_pads = [_at(p)[:2] for p in sexpr.findall(pwr["T1"], "pad")]
+    rails = [
+        _block([(x, y) for x, y in t1_pads if x == row], 2.0)
+        for row in sorted({x for x, _ in t1_pads})
+    ]
+    holes = [(x, y, 0.6) for x, y in t1_pads]
+    parts.append(Box(f"{BODY_MODELS['T1']}_shim", T1_SHIM, "nylon", rails, holes))
+    for ref, name in SOCKET_MODELS.items():
+        pads = [_at(p)[:2] for p in sexpr.findall(pwr[ref], "pad")]
+        xs, ys = zip(*pads, strict=True)
+        # ESQ の長手はパッド列から 1.525mm、短手は 1.205mm 張り出す。
+        housing = _rect(
+            min(xs) - 1.205, -max(ys) - 1.525, max(xs) + 1.205, -min(ys) + 1.525
+        )
+        parts.append(Box(name, SOCKET_HEIGHT, "black", [housing]))
+        parts.append(Box(f"{name}_shim", SOCKET_SHIM, "nylon", [housing]))
+    return component_steps(parts, PWR_MODEL_DIR)
 
 
 def check_hat_models(hat: dict[str, list[sexpr.Node]]) -> None:
@@ -428,21 +482,14 @@ def boxes(
     t_hat: float,
 ) -> list[tuple[Box, float]]:
     """載せる箱と、その底面の高さ（z = 0 は電源基板の表面）の一覧。"""
-    z_hat_top = -t_pwr - GAP_PWR
+    z_hat_top = -t_pwr - HAT_GAP
     z_pi_top = z_hat_top - t_hat - GAP_PI
     z_pi_bot = z_pi_top - T_PI
     holes = [_at(pwr[f"H{i}"])[:2] for i in range(1, 5)]
     hdr = [pad_xy(hat["J1"]), pad_xy(hat["J6"])]
-    out: list[tuple[Box, float]] = [
-        (
-            Box(ref.lower(), h, "standin", polys=[fab_outline(pwr[ref])]),
-            0.0,
-        )
-        for ref, h in STANDIN_HEIGHT.items()
-    ]
     pins = [_block([p], PIN_W / 2) for pads in hdr for p in pads]
-    out.append((Box("pins", GAP_PWR, "gold", polys=pins), z_hat_top))
-    spacers = [("spacer12", GAP_PWR, z_hat_top), ("spacer11", GAP_PI, z_pi_top)]
+    out = [(Box("pins", 8.9, "gold", polys=pins), z_hat_top)]
+    spacers = [("spacer-pwr", HAT_GAP, z_hat_top), ("spacer11", GAP_PI, z_pi_top)]
     for name, gap, z in spacers:
         rings = [(x, y, d / 2) for x, y in holes for d in (SPACER_D, SPACER_HOLE_D)]
         out.append((Box(name, gap, "nylon", circles=rings), z))
@@ -457,11 +504,6 @@ def boxes(
     headers = [_block(pads, 1.27) for pads in hdr]
     out.append((Box("pi-header", PI_HEADER_H, "black", headers), z_pi_top))
     return out
-
-
-def _drop_models(fp: list[sexpr.Node]) -> None:
-    """フットプリントの 3D モデルの指定を外す。"""
-    fp[:] = [c for c in fp if not (isinstance(c, list) and c and c[0] == "model")]
 
 
 def _read(path: Path) -> list[sexpr.Node]:
@@ -494,16 +536,14 @@ def assemble() -> Path:
     if recolor(hat_step, _hat_color) != len(HAT_RECOLOR):
         msg = f"HAT の STEP に既定の基板の色がちょうど 1 つ無い: {list(HAT_RECOLOR)}"
         raise SystemExit(msg)
-    added = [carrier("ASM_HAT", hat_step, -t_pwr - GAP_PWR - t_hat)]
+    added = [carrier("ASM_HAT", hat_step, -t_pwr - HAT_GAP - t_hat)]
     steps: dict[str, Path] = {}
     for i, (box, z) in enumerate(boxes(pwr, hat, t_pwr, t_hat), 1):
         if box.name not in steps:
             steps[box.name] = box_step(box)
         added.append(carrier(f"ASM{i}", steps[box.name], z))
-    # 箱に置き換える部品の 3D モデルの指定を外す（T2 のモデルは KiCad 10 の
-    # 標準ライブラリに無い）
-    for ref in STANDIN_HEIGHT:
-        _drop_models(pwr[ref])
+    # 電源基板の ${KIPRJMOD} で参照するモデルを組立プロジェクトにも置く。
+    shutil.copytree(PWR_MODEL_DIR, BUILD / MODEL_DIR, dirs_exist_ok=True)
     out = BUILD / f"{NAME}.kicad_pcb"
     out.write_text(sexpr.dumps([*pwr_doc, *added]) + "\n", encoding="utf-8")
     shutil.copyfile(PWR_PCB.with_suffix(".kicad_pro"), out.with_suffix(".kicad_pro"))
@@ -512,7 +552,7 @@ def assemble() -> Path:
 
 def main() -> int:
     """組立データを作り、STEP と画像を書き出す。"""
-    models = header_models()
+    models = [*header_models(), *power_models()]
     pcb = assemble()
     step = pcb.with_suffix(".step")
     args = [*NO_DNP, "--user-origin", ORIGIN_ARG, "-f", "-o", str(step), str(pcb)]
@@ -527,7 +567,7 @@ def main() -> int:
     print(f"組立データ: {pcb}")
     print(f"STEP: {step}（{size:.1f} MB）")
     print(f"画像 {len(pics)} 枚: {', '.join(p.name for p in pics)}")
-    print(f"HAT の J3 のモデル: {', '.join(m.name for m in models)}")
+    print(f"基板用 STEP モデル {len(models)} 点を生成")
     return 0
 
 

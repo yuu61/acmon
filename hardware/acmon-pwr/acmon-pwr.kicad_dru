@@ -1,5 +1,12 @@
 (version 1)
 
+# T1 は 1.6mm の絶縁シムで支持し、下にある F1 の端子とはんだを表面から
+# 1.0mm 以下に収める。この 2 部品間の表面のコートヤード判定だけを許容する。
+(rule "F1_under_raised_T1"
+  (layer F.Cu)
+  (condition "(A.Reference == 'F1' && A.Layer == 'B.Cu' && B.Reference == 'T1' && B.Layer == 'F.Cu') || (A.Reference == 'T1' && A.Layer == 'F.Cu' && B.Reference == 'F1' && B.Layer == 'B.Cu')")
+  (constraint courtyard_clearance (min -1mm)))
+
 # 規則どうしの条件は重ならないように書く（同じ組に複数の規則が当たると後の規則が
 # 優先され、順番しだいで距離が変わるため）。
 
@@ -17,9 +24,10 @@
   (constraint clearance (min 6mm)))
 
 # 取付穴（金属のスペーサ・ねじを使われた場合も二次側として扱う）と一次側の銅箔。
+# J4 の NPTH はインレット一体の樹脂ペグ用。スペーサ・ねじには使わない。
 # 穴の縁から 7.5mm = スペーサの外接円の半径の余裕 1.5mm + 6mm
 (rule "mains_to_holes"
-  (condition "A.NetClass == 'Mains' && B.Type == 'Pad' && !B.isPlated()")
+  (condition "A.NetClass == 'Mains' && B.Type == 'Pad' && !B.isPlated() && (B.Parent == 'H1' || B.Parent == 'H2' || B.Parent == 'H3' || B.Parent == 'H4')")
   (constraint hole_clearance (min 7.5mm)))
 
 # PoE（ネットクラス PoE: J5 → ブリッジ → フィルタ → Ag5405 の入力側）と二次側（5V 系・

@@ -85,7 +85,7 @@
 		(layer "F.Fab")
 	)
 	(fp_line
-		(start -3.77 -6.2700000000000005)
+		(start -3.48 -6.2700000000000005)
 		(end 23.77 -6.2700000000000005)
 		(stroke
 			(width 0.12)
@@ -104,7 +104,7 @@
 	)
 	(fp_line
 		(start 23.77 26.27)
-		(end -3.77 26.27)
+		(end -3.48 26.27)
 		(stroke
 			(width 0.12)
 			(type solid)
@@ -112,8 +112,8 @@
 		(layer "F.SilkS")
 	)
 	(fp_line
-		(start -3.77 26.27)
-		(end -3.77 -6.2700000000000005)
+		(start -3.48 26.27)
+		(end -3.48 -6.2700000000000005)
 		(stroke
 			(width 0.12)
 			(type solid)
