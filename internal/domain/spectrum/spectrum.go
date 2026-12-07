@@ -1,4 +1,4 @@
-// Package spectrum はサウンドカード系統（AC-AC アダプタ経由の電圧波形を PCM で取り込んだもの）の
+// Package spectrum はサウンドカード系統（9V の絶縁トランス経由の電圧波形を PCM で取り込んだもの）の
 // スペクトル解析を受け持つ。FFT 1 ブロックごとに THD-V・各次高調波・ノイズ床・簡易フリッカ・過渡を算出する。
 package spectrum
 
