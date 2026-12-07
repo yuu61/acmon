@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 )
 
 var (
@@ -29,6 +30,23 @@ func (f *fakeADC) Read(ch int) (int, error) {
 	}
 
 	return f.value[ch], nil
+}
+
+// fakeSleeper は眠らずに、待つよう頼まれた時刻と Pin・解除の回数を記録する Sleeper。
+type fakeSleeper struct {
+	deadlines []time.Time
+	pins      int
+	unpins    int
+}
+
+func (f *fakeSleeper) Pin() func() {
+	f.pins++
+
+	return func() { f.unpins++ }
+}
+
+func (f *fakeSleeper) SleepUntil(deadline time.Time) {
+	f.deadlines = append(f.deadlines, deadline)
 }
 
 // recorder は公開された値を順に記録する Publisher。events を共有すると、複数の公開先の順序も記録できる。

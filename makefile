@@ -57,8 +57,10 @@ tidy: ## go.mod / go.sum を整理する
 
 lint: lint-go lint-py ## 静的解析（Go: golangci-lint / Python: ruff）
 
+# 開発機の OS 向けに加えて、配備先（Pi）の Linux 向けにも検査する（*_linux.go は Linux 向けでしか検査されない）。
 lint-go:
 	$(GOLANGCI_LINT) run ./...
+	GOOS=linux $(GOLANGCI_LINT) run ./...
 
 lint-py:
 	$(RUFF) check .

@@ -19,6 +19,7 @@ import (
 	"acmon/internal/domain/supply"
 	"acmon/internal/domain/voltage"
 	"acmon/internal/infrastructure/alsa"
+	"acmon/internal/infrastructure/hrsleep"
 	"acmon/internal/infrastructure/mcp3208"
 	"acmon/internal/infrastructure/memstore"
 	"acmon/internal/infrastructure/thermal"
@@ -144,7 +145,7 @@ func startADC(
 		ss = application.NewSupplyService(supply.NewMonitor(supplySettings(cfg)), supplies)
 	}
 
-	a := application.NewADCSampler(dev, adcSettings(cfg), vs, ss)
+	a := application.NewADCSampler(dev, hrsleep.Sleeper{}, adcSettings(cfg), vs, ss)
 	go func() {
 		defer closeADC(dev)
 

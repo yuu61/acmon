@@ -26,18 +26,18 @@ func TestADCSchedule(t *testing.T) {
 
 	vs, _ := newVoltage(8000)
 
-	withVoltage := NewADCSampler(&fakeADC{}, ADCSettings{VoltageRate: 8000}, vs, nil)
+	withVoltage := NewADCSampler(&fakeADC{}, &fakeSleeper{}, ADCSettings{VoltageRate: 8000}, vs, nil)
 	if rate, every := withVoltage.schedule(); rate != 8000 || every != 8 {
 		t.Errorf("with zmpt: rate=%d every=%d, want 8000/8", rate, every)
 	}
 
 	// 1kSPS 未満なら 5V も毎周期読む（間引き間隔 0 で割らない）
-	slow := NewADCSampler(&fakeADC{}, ADCSettings{VoltageRate: 500}, vs, nil)
+	slow := NewADCSampler(&fakeADC{}, &fakeSleeper{}, ADCSettings{VoltageRate: 500}, vs, nil)
 	if rate, every := slow.schedule(); rate != 500 || every != 1 {
 		t.Errorf("slow zmpt: rate=%d every=%d, want 500/1", rate, every)
 	}
 
-	supplyOnly := NewADCSampler(&fakeADC{}, ADCSettings{VoltageRate: 8000}, nil, nil)
+	supplyOnly := NewADCSampler(&fakeADC{}, &fakeSleeper{}, ADCSettings{VoltageRate: 8000}, nil, nil)
 	if rate, every := supplyOnly.schedule(); rate != SupplySampleRate || every != 1 {
 		t.Errorf("supply only: rate=%d every=%d, want %d/1", rate, every, SupplySampleRate)
 	}
@@ -62,7 +62,7 @@ func TestADCReads(t *testing.T) {
 	f.value[0] = 2048 // ZMPT: 一定値（交流なし）
 	f.value[7] = 3413 // 5V 監視: 3413/4096 × 3.0V × 2 ≈ 5.0V
 
-	a := NewADCSampler(f, ADCSettings{VoltageChannel: 0, VoltageRate: rate, SupplyChannel: 7}, vs, ss)
+	a := NewADCSampler(f, &fakeSleeper{}, ADCSettings{VoltageChannel: 0, VoltageRate: rate, SupplyChannel: 7}, vs, ss)
 	vs.restart(time.Now())
 
 	_, every := a.schedule()
@@ -99,7 +99,7 @@ func TestADCReadError(t *testing.T) {
 	f := &fakeADC{}
 	f.fails[0] = 1
 
-	a := NewADCSampler(f, ADCSettings{VoltageRate: 8000}, vs, nil)
+	a := NewADCSampler(f, &fakeSleeper{}, ADCSettings{VoltageRate: 8000}, vs, nil)
 	vs.restart(time.Now())
 	a.readVoltage() // 失敗
 
@@ -119,7 +119,8 @@ func TestADCReadError(t *testing.T) {
 	}
 }
 
-// TestADCRunCanceled は ctx がキャンセル済みなら Run がすぐにその理由を返すことを検証する。
+// TestADCRunCanceled は ctx がキャンセル済みなら Run がすぐにその理由を返すことと、
+// Sleeper の Pin を 1 回呼んで戻る前に解除することを検証する。
 func TestADCRunCanceled(t *testing.T) {
 	t.Parallel()
 
@@ -127,13 +128,72 @@ func TestADCRunCanceled(t *testing.T) {
 	cancel()
 
 	f := &fakeADC{}
+	sl := &fakeSleeper{}
 
-	err := NewADCSampler(f, ADCSettings{}, nil, nil).Run(ctx)
+	err := NewADCSampler(f, sl, ADCSettings{}, nil, nil).Run(ctx)
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("err = %v, want context.Canceled", err)
 	}
 
 	if f.reads != [8]int{} {
 		t.Errorf("reads = %v, want none", f.reads)
+	}
+
+	if sl.pins != 1 || sl.unpins != 1 {
+		t.Errorf("pins=%d unpins=%d, want 1/1", sl.pins, sl.unpins)
+	}
+}
+
+// pacePeriod は pace のテストの周期。1 秒にして、テストの実行にかかる時間が判定を左右しないようにする。
+const pacePeriod = time.Second
+
+// TestADCPaceOnTime は pace が、先行していれば次のデッドラインまで Sleeper で眠り、
+// 1 周期以内の遅れなら眠らずにデッドラインを進める（続けて読んで追いつく）ことを検証する。
+func TestADCPaceOnTime(t *testing.T) {
+	t.Parallel()
+
+	vs, _ := newVoltage(8000)
+	sl := &fakeSleeper{}
+	a := NewADCSampler(&fakeADC{}, sl, ADCSettings{VoltageRate: 8000}, vs, nil)
+
+	ahead := time.Now()
+	want := ahead.Add(pacePeriod)
+
+	if got := a.pace(ahead, pacePeriod); !got.Equal(want) || len(sl.deadlines) != 1 || !sl.deadlines[0].Equal(want) {
+		t.Errorf("ahead: got %v, deadlines %v, want sleep until %v", got, sl.deadlines, want)
+	}
+
+	slightlyLate := time.Now().Add(-3 * pacePeriod / 2) // デッドラインは半周期前
+	want = slightlyLate.Add(pacePeriod)
+
+	if got := a.pace(slightlyLate, pacePeriod); !got.Equal(want) || len(sl.deadlines) != 1 {
+		t.Errorf("slightly late: got %v (deadlines %d), want %v without sleeping", got, len(sl.deadlines), want)
+	}
+}
+
+// TestADCPaceOverrun は pace が、1 周期を超えて遅れたら眠らずに基準を今に置き直し、取りこぼしに数える
+// （次に公開する窓に載る）ことを検証する。
+func TestADCPaceOverrun(t *testing.T) {
+	t.Parallel()
+
+	vs, vout := newVoltage(1000)
+	sl := &fakeSleeper{}
+	a := NewADCSampler(&fakeADC{}, sl, ADCSettings{VoltageRate: 1000}, vs, nil)
+
+	before := time.Now()
+
+	farBehind := before.Add(-3 * pacePeriod) // デッドラインは 2 周期前
+	if got := a.pace(farBehind, pacePeriod); got.Before(before) || len(sl.deadlines) != 0 {
+		t.Errorf("far behind: got %v (deadlines %d), want reset to now without sleeping", got, len(sl.deadlines))
+	}
+
+	vs.restart(time.Now())
+
+	for range vs.analyzer.WindowSamples() {
+		a.readVoltage()
+	}
+
+	if len(vout.got) != 1 || vout.got[0].Overruns != 1 {
+		t.Errorf("overruns: %+v, want 1 window with overruns=1", vout.got)
 	}
 }

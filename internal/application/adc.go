@@ -18,21 +18,26 @@ type ADCSettings struct {
 }
 
 // ADCSampler は ADC を読む唯一のゴルーチン。ZMPT 系統（VoltageRate で高速に）と
-// Pi の 5V 監視（約 1kSPS）を受け持つ。
+// Pi の 5V 監視（約 1kSPS）を受け持つ。周期は Sleeper で刻む。
 type ADCSampler struct {
 	adc      ADC
+	sleep    Sleeper
 	voltage  *VoltageService // nil なら ZMPT 系統は ADC で読まない
 	supply   *SupplyService  // nil なら 5V 監視なし
 	settings ADCSettings
 }
 
 // NewADCSampler は ADC サンプラを生成する。vs と ss の少なくとも一方は非 nil にする。
-func NewADCSampler(adc ADC, s ADCSettings, vs *VoltageService, ss *SupplyService) *ADCSampler {
-	return &ADCSampler{adc: adc, voltage: vs, supply: ss, settings: s}
+func NewADCSampler(adc ADC, sleep Sleeper, s ADCSettings, vs *VoltageService, ss *SupplyService) *ADCSampler {
+	return &ADCSampler{adc: adc, sleep: sleep, voltage: vs, supply: ss, settings: s}
 }
 
 // Run はサンプリングループを回す。ctx のキャンセルで終了する。
+// 呼び出したゴルーチンを Sleeper.Pin で精密に眠れる状態にしてから回し、戻るときに元に戻す。
 func (a *ADCSampler) Run(ctx context.Context) error {
+	unpin := a.sleep.Pin()
+	defer unpin()
+
 	rate, supplyEvery := a.schedule()
 	period := time.Second / time.Duration(rate)
 
@@ -104,14 +109,15 @@ func (a *ADCSampler) readSupply() {
 	}
 }
 
-// pace はデッドラインまで待機する簡易ペーサ。大きく遅延した場合は overrun を計上し、
-// 基準時刻を現在時刻に再設定して返す（コアを焼かないため）。
+// pace は次のデッドライン（next + period）まで Sleeper で眠り、そのデッドラインを返す。
+// 遅れが 1 周期以内なら眠らずに続けて読んで追いつく。1 周期を超えて遅れたら overrun を計上し、
+// 基準時刻を現在時刻に再設定して返す（追いつくために連続で読み続けてコアを焼かないため）。
 func (a *ADCSampler) pace(next time.Time, period time.Duration) time.Time {
 	next = next.Add(period)
 
 	d := time.Until(next)
 	if d > 0 {
-		time.Sleep(d)
+		a.sleep.SleepUntil(next)
 	} else if -d > period {
 		if a.voltage != nil {
 			a.voltage.countOverrun()
