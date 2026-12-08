@@ -57,12 +57,16 @@ func Run(args []string) error {
 // serve は解析結果の置き場所・サンプラ・HTTP サーバを組み立てて動かし、ctx の終了か致命的な失敗まで戻らない。
 func serve(ctx context.Context, cfg *config.Config) error {
 	var (
-		voltages memstore.Latest[voltage.Snapshot]
-		spectra  memstore.Latest[spectrum.Snapshot]
-		supplies memstore.Latest[supply.Snapshot]
+		voltages    memstore.Latest[voltage.Snapshot]
+		spectra     memstore.Latest[spectrum.Snapshot]
+		zmptSpectra memstore.Latest[spectrum.Snapshot]
+		supplies    memstore.Latest[supply.Snapshot]
 	)
 
-	srv := presentation.NewServer(cfg.Listen, presentation.NewCollector(&voltages, &spectra, &supplies, thermal.CPU()))
+	srv := presentation.NewServer(
+		cfg.Listen,
+		presentation.NewCollector(&voltages, &spectra, &zmptSpectra, &supplies, thermal.CPU()),
+	)
 
 	// 致命的なバックグラウンド失敗(HTTP/ADC)を伝える経路。
 	fatal := make(chan error, 2)
@@ -76,7 +80,7 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	}
 
 	if cfg.EnableSoundcard {
-		startSoundcard(ctx, cfg, &spectra, i2sVoltage)
+		startSoundcard(ctx, cfg, &spectra, &zmptSpectra, i2sVoltage)
 	}
 
 	go func() {
@@ -166,15 +170,21 @@ func closeADC(dev *mcp3208.Device) {
 }
 
 // startSoundcard はサウンドカード・サンプラを別ゴルーチンで起動する。失敗してもログのみで継続する。
-// vs が非 nil なら R ch を ZMPT 系統として解析する。
+// vs が非 nil なら R ch を ZMPT 系統として解析し、-zmpt-spectrum なら R ch をスペクトル解析して zmptSpectra に出す。
 func startSoundcard(
 	ctx context.Context,
 	cfg *config.Config,
-	spectra application.Publisher[spectrum.Snapshot],
+	spectra, zmptSpectra application.Publisher[spectrum.Snapshot],
 	vs *application.VoltageService,
 ) {
 	ss := application.NewSpectrumService(spectrum.NewAnalyzer(spectrumSettings(cfg), time.Now), spectra)
-	s := application.NewSoundcardSampler(alsa.NewRecorder(recorderOptions(cfg)), soundcardSettings(cfg), ss, vs)
+
+	var zs *application.SpectrumService
+	if cfg.ZmptSpectrum {
+		zs = application.NewSpectrumService(spectrum.NewAnalyzer(spectrumSettings(cfg), time.Now), zmptSpectra)
+	}
+
+	s := application.NewSoundcardSampler(alsa.NewRecorder(recorderOptions(cfg)), soundcardSettings(cfg), ss, vs, zs)
 
 	go func() {
 		err := s.Run(ctx)

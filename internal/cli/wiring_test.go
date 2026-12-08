@@ -6,6 +6,7 @@ import (
 
 	"acmon/internal/application"
 	"acmon/internal/config"
+	"acmon/internal/domain/dsp"
 	"acmon/internal/domain/spectrum"
 	"acmon/internal/domain/voltage"
 	"acmon/internal/infrastructure/alsa"
@@ -35,14 +36,16 @@ func wiringConfig() *config.Config {
 		AudioFormat:          config.AudioFormatS32,
 		AudioRate:            48000,
 		AudioChannels:        2,
-		FFTSize:              8192,
+		FFTSize:              9600,
 		TransientK:           1.6,
 		PstWindow:            10 * time.Second,
 		PstGain:              50,
+		SignalMin:            0.04,
 	}
 }
 
-// TestVoltageSettings は入力元ごとのサンプルレート・校正係数と、サグ/スウェルのしきい値の写像を検証する。
+// TestVoltageSettings は入力元ごとのサンプルレート・校正係数・値域（SPI は 0〜4095 カウント、I2S は -1〜1）と、
+// サグ/スウェルのしきい値・信号ありの最小振幅の写像を検証する。
 func TestVoltageSettings(t *testing.T) {
 	t.Parallel()
 
@@ -54,6 +57,8 @@ func TestVoltageSettings(t *testing.T) {
 		Window:      200 * time.Millisecond,
 		Calibration: 0.07,
 		Thresholds:  thresholds,
+		Input:       dsp.Range{Min: 0, Max: 4095},
+		MinSignal:   0.04,
 	}
 	if got := voltageSettings(cfg); got != spi {
 		t.Errorf("spi:\n got %+v\nwant %+v", got, spi)
@@ -65,6 +70,8 @@ func TestVoltageSettings(t *testing.T) {
 		Window:      200 * time.Millisecond,
 		Calibration: 186,
 		Thresholds:  thresholds,
+		Input:       dsp.Range{Min: -1, Max: 1},
+		MinSignal:   0.04,
 	}
 
 	if got := voltageSettings(cfg); got != i2s {
@@ -94,10 +101,12 @@ func TestSamplerSettings(t *testing.T) {
 
 	wantSpectrum := spectrum.Settings{
 		SampleRate:    48000,
-		BlockSize:     8192,
+		BlockSize:     9600,
 		TransientK:    1.6,
 		FlickerWindow: 10 * time.Second,
 		FlickerGain:   50,
+		Input:         dsp.Range{Min: -1, Max: 1},
+		MinSignal:     0.04,
 	}
 	if got := spectrumSettings(cfg); got != wantSpectrum {
 		t.Errorf("spectrum:\n got %+v\nwant %+v", got, wantSpectrum)
@@ -110,7 +119,7 @@ func TestSamplerSettings(t *testing.T) {
 
 	wantSoundcard := application.SoundcardSettings{
 		SampleRate:      48000,
-		BlockFrames:     8192,
+		BlockFrames:     9600,
 		SpectrumChannel: 0,
 		VoltageChannel:  1,
 	}

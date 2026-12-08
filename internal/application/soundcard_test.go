@@ -15,29 +15,34 @@ import (
 
 // 公開先の記録で使う名前。
 const (
-	evSpectrum = "spectrum"
-	evVoltage  = "voltage"
+	evSpectrum     = "spectrum"
+	evVoltage      = "voltage"
+	evZmptSpectrum = "zmpt-spectrum"
 )
 
-// soundcardFixture は I2S（R ch を ZMPT 系統にする）構成のサンプラと、両系統の公開先の記録。
+// soundcardFixture は I2S（R ch を ZMPT 系統にし、スペクトル解析もする）構成のサンプラと、各系統の公開先の記録。
 type soundcardFixture struct {
-	sampler  *SoundcardSampler
-	spectrum *recorder[spectrum.Snapshot]
-	voltage  *recorder[voltage.Snapshot]
-	events   *[]string
+	sampler      *SoundcardSampler
+	spectrum     *recorder[spectrum.Snapshot]
+	voltage      *recorder[voltage.Snapshot]
+	zmptSpectrum *recorder[spectrum.Snapshot]
+	events       *[]string
 }
 
 func newSoundcardFixture(src AudioSource, rate, n int, window time.Duration, cal float64) soundcardFixture {
 	events := &[]string{}
 	sout := &recorder[spectrum.Snapshot]{name: evSpectrum, events: events}
 	vout := &recorder[voltage.Snapshot]{name: evVoltage, events: events}
+	zout := &recorder[spectrum.Snapshot]{name: evZmptSpectrum, events: events}
 
-	ss := NewSpectrumService(spectrum.NewAnalyzer(spectrum.Settings{
+	settings := spectrum.Settings{
 		SampleRate:  rate,
 		BlockSize:   n,
 		TransientK:  1.6,
 		FlickerGain: 50,
-	}, time.Now), sout)
+	}
+	ss := NewSpectrumService(spectrum.NewAnalyzer(settings, time.Now), sout)
+	zs := NewSpectrumService(spectrum.NewAnalyzer(settings, time.Now), zout)
 	vs := NewVoltageService(voltage.NewAnalyzer(voltage.Settings{
 		SampleRate:  float64(rate),
 		Window:      window,
@@ -50,13 +55,14 @@ func newSoundcardFixture(src AudioSource, rate, n int, window time.Duration, cal
 		BlockFrames:     n,
 		SpectrumChannel: 0,
 		VoltageChannel:  1,
-	}, ss, vs)
+	}, ss, vs, zs)
 
-	return soundcardFixture{sampler: s, spectrum: sout, voltage: vout, events: events}
+	return soundcardFixture{sampler: s, spectrum: sout, voltage: vout, zmptSpectrum: zout, events: events}
 }
 
 // TestHandleBlockStereo は 2ch の 1 ブロックを流し、L がスペクトル解析に、R が ZMPT 系統
-// （フレーム番号から決めた時刻）に届くことを検証する。L/R の取り違えは周波数で見分ける。
+// （フレーム番号から決めた時刻）と ZMPT 系統のスペクトル解析に届くことを検証する。L/R の取り違えは
+// 周波数と高調波で見分ける。
 func TestHandleBlockStereo(t *testing.T) {
 	t.Parallel()
 
@@ -77,9 +83,11 @@ func TestHandleBlockStereo(t *testing.T) {
 		left[i] = 0.5*left[i] + 0.025*h5[i]
 	}
 
-	right := testkit.Sine(n, 50, rate) // ZMPT 系統（R）: 50Hz
+	right := testkit.Sine(n, 50, rate) // ZMPT 系統（R）: 50Hz + 3 次 2%
+	h3 := testkit.Sine(n, 150, rate)
+
 	for i := range right {
-		right[i] *= ampR
+		right[i] = ampR * (right[i] + 0.02*h3[i])
 	}
 
 	fx.sampler.handleBlock(c, [][]float64{left, right})
@@ -90,13 +98,20 @@ func TestHandleBlockStereo(t *testing.T) {
 
 	testkit.Approx(t, "L harmonic 5", fx.spectrum.got[0].Harmonics[5], 0.05, 0.005)
 
+	if len(fx.zmptSpectrum.got) != 1 {
+		t.Fatalf("zmpt spectrum snapshots = %d, want 1", len(fx.zmptSpectrum.got))
+	}
+
+	testkit.Approx(t, "R harmonic 3", fx.zmptSpectrum.got[0].Harmonics[3], 0.02, 0.002)
+	testkit.Approx(t, "R harmonic 5", fx.zmptSpectrum.got[0].Harmonics[5], 0, 0.002)
+
 	if len(fx.voltage.got) != 1 {
 		t.Fatalf("zmpt snapshots = %d, want 1", len(fx.voltage.got))
 	}
 
 	z := fx.voltage.got[0]
 	testkit.Approx(t, "R frequency", z.FrequencyHz, 50, 0.01)
-	testkit.Approx(t, "R voltage", z.VoltageRMS, 100, 0.1)
+	testkit.Approx(t, "R voltage", z.VoltageRMS, 100*math.Sqrt(1+0.02*0.02), 0.1)
 	testkit.Approx(t, "R sample rate", z.SampleRate, rate, 0.01)
 
 	if c.frames != n {
@@ -130,7 +145,11 @@ func TestSoundcardRestart(t *testing.T) {
 	}
 
 	// 半分の窓を持ち越していれば、取り込み直した後の 1 ブロック目で voltage が公開される
-	want := []string{evSpectrum, evSpectrum, evVoltage, evSpectrum}
+	want := []string{
+		evSpectrum, evZmptSpectrum,
+		evSpectrum, evZmptSpectrum,
+		evVoltage, evSpectrum, evZmptSpectrum,
+	}
 	if !slices.Equal(*fx.events, want) {
 		t.Errorf("publish order = %v, want %v", *fx.events, want)
 	}
@@ -146,5 +165,9 @@ func TestSoundcardRestart(t *testing.T) {
 
 	if len(fx.voltage.got) != 1 || fx.voltage.got[0].Overruns != 1 {
 		t.Errorf("zmpt snapshots = %+v, want 1 with overruns=1", fx.voltage.got)
+	}
+
+	if got := fx.zmptSpectrum.got; len(got) != 3 || got[2].Overruns != 1 {
+		t.Errorf("zmpt spectrum snapshots = %d, want 3 with overruns=1 at the end", len(got))
 	}
 }

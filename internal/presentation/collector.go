@@ -13,6 +13,9 @@ import (
 	"acmon/internal/domain/voltage"
 )
 
+// gaugeOf は真偽の gauge の値（1 / 0）。
+var gaugeOf = map[bool]float64{false: 0, true: 1}
+
 // sourceLabel は各メトリクスに付与する系統識別ラベルの名前。
 const sourceLabel = "source"
 
@@ -50,6 +53,20 @@ var (
 	dPst   = prometheus.NewDesc(
 		"acmon_flicker_pst",
 		"Simplified short-term flicker indicator (approx, not IEC-certified)",
+		[]string{sourceLabel},
+		nil,
+	)
+
+	dSignal = prometheus.NewDesc(
+		"acmon_signal_present",
+		"1 if the input carries a signal above -signal-min (0 e.g. during an outage: "+
+			"frequency, crest factor, THD, harmonics and flicker are then omitted)",
+		[]string{sourceLabel},
+		nil,
+	)
+	dClipped = prometheus.NewDesc(
+		"acmon_clipped_samples_total",
+		"Samples within 2% of full scale from the input range limits (clipping or about to clip)",
 		[]string{sourceLabel},
 		nil,
 	)
@@ -105,23 +122,25 @@ type Thermometer interface {
 }
 
 // Collector は 2 系統と 5V 監視の最新の解析結果と SoC 温度を emit する（prometheus.Collector 実装）。
-// 解析結果がまだない系統は何も出さない。
+// 解析結果がまだない系統は何も出さない。信号が無い窓・ブロックでは、信号があって初めて意味を持つ値を出さない。
 type Collector struct {
-	voltage  Latest[voltage.Snapshot]
-	spectrum Latest[spectrum.Snapshot]
-	supply   Latest[supply.Snapshot]
-	cpu      Thermometer
+	voltage      Latest[voltage.Snapshot]
+	spectrum     Latest[spectrum.Snapshot]
+	zmptSpectrum Latest[spectrum.Snapshot]
+	supply       Latest[supply.Snapshot]
+	cpu          Thermometer
 }
 
-// NewCollector は ZMPT 系統・サウンドカード系統・5V 監視の解析結果の置き場所と SoC の温度計を束ねた
-// Collector を返す。
+// NewCollector は ZMPT 系統・サウンドカード系統・ZMPT 系統のスペクトル（-zmpt-spectrum）・5V 監視の
+// 解析結果の置き場所と SoC の温度計を束ねた Collector を返す。
 func NewCollector(
 	v Latest[voltage.Snapshot],
 	s Latest[spectrum.Snapshot],
+	zs Latest[spectrum.Snapshot],
 	sup Latest[supply.Snapshot],
 	cpu Thermometer,
 ) *Collector {
-	return &Collector{voltage: v, spectrum: s, supply: sup, cpu: cpu}
+	return &Collector{voltage: v, spectrum: s, zmptSpectrum: zs, supply: sup, cpu: cpu}
 }
 
 // Describe は公開する全メトリクスのディスクリプタを送出する（prometheus.Collector 実装）。
@@ -141,6 +160,10 @@ func (*Collector) Describe(ch chan<- *prometheus.Desc) {
 	ch <- dNoise
 
 	ch <- dPst
+
+	ch <- dSignal
+
+	ch <- dClipped
 
 	ch <- dSag
 
@@ -165,6 +188,7 @@ func (*Collector) Describe(ch chan<- *prometheus.Desc) {
 func (c *Collector) Collect(ch chan<- prometheus.Metric) {
 	c.collectVoltage(ch)
 	c.collectSpectrum(ch)
+	c.collectZmptSpectrum(ch)
 	c.collectSupply(ch)
 
 	if t, ok := c.cpu.Celsius(); ok {
@@ -181,12 +205,18 @@ func (c *Collector) collectVoltage(ch chan<- prometheus.Metric) {
 	const src = sourceZMPT
 
 	gauge(ch, dVrms, z.VoltageRMS, src)
-	gauge(ch, dCrest, z.CrestFactor, src)
-	gauge(ch, dFreq, z.FrequencyHz, src) // 周波数は ZMPT を正とする
-	gauge(ch, dFreqDev, z.FreqDeviation, src)
+	gauge(ch, dSignal, gaugeOf[z.SignalPresent], src)
+
+	if z.SignalPresent {
+		gauge(ch, dCrest, z.CrestFactor, src)
+		gauge(ch, dFreq, z.FrequencyHz, src) // 周波数は ZMPT を正とする
+		gauge(ch, dFreqDev, z.FreqDeviation, src)
+	}
+
 	gauge(ch, dSampleRate, z.SampleRate, src)
 	counter(ch, dSag, float64(z.SagTotal), src)
 	counter(ch, dSwell, float64(z.SwellTotal), src)
+	counter(ch, dClipped, float64(z.ClippedTotal), src)
 	counter(ch, dOverruns, float64(z.Overruns), src)
 	gauge(ch, dLastSample, unixSeconds(z.LastSample), src)
 }
@@ -199,18 +229,39 @@ func (c *Collector) collectSpectrum(ch chan<- prometheus.Metric) {
 
 	const src = sourceSoundcard
 
-	gauge(ch, dTHD, s.THD, src)
-	gauge(ch, dNoise, s.NoiseFloorDBFS, src)
-	gauge(ch, dPst, s.FlickerPst, src)
+	spectral(ch, s, src)
+	gauge(ch, dSignal, gaugeOf[s.SignalPresent], src)
 	gauge(ch, dSampleRate, s.SampleRate, src)
-
-	for ord, ratio := range s.Harmonics {
-		gauge(ch, dHarm, ratio, src, strconv.Itoa(ord))
-	}
-
-	counter(ch, dTransient, float64(s.TransientTotal), src)
+	counter(ch, dClipped, float64(s.ClippedTotal), src)
 	counter(ch, dOverruns, float64(s.Overruns), src)
 	gauge(ch, dLastSample, unixSeconds(s.LastSample), src)
+}
+
+// collectZmptSpectrum は ZMPT 系統（R ch）のスペクトル解析の結果を source="zmpt" で出す（-zmpt-spectrum のとき）。
+// 信号の有無・サンプルレート・取りこぼし・時刻・振り切れは同じ R ch を読む電圧解析が同じラベルで出すので、
+// スペクトル由来の値だけを出す。
+func (c *Collector) collectZmptSpectrum(ch chan<- prometheus.Metric) {
+	s := c.zmptSpectrum.Load()
+	if s == nil {
+		return
+	}
+
+	spectral(ch, s, sourceZMPT)
+}
+
+// spectral はスペクトル解析由来の値（THD・高調波・フリッカは信号があるときだけ、ノイズ床・過渡は常に）を出す。
+func spectral(ch chan<- prometheus.Metric, s *spectrum.Snapshot, src string) {
+	if s.SignalPresent {
+		gauge(ch, dTHD, s.THD, src)
+		gauge(ch, dPst, s.FlickerPst, src)
+
+		for ord, ratio := range s.Harmonics {
+			gauge(ch, dHarm, ratio, src, strconv.Itoa(ord))
+		}
+	}
+
+	gauge(ch, dNoise, s.NoiseFloorDBFS, src)
+	counter(ch, dTransient, float64(s.TransientTotal), src)
 }
 
 func (c *Collector) collectSupply(ch chan<- prometheus.Metric) {

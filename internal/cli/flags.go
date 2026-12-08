@@ -13,8 +13,14 @@ import (
 // ErrUsage はコマンドライン引数を解釈できなかったことを表す（理由と使い方は表示済み）。
 var ErrUsage = errors.New("usage error")
 
-// defaultSupplyMinVolts は -supply-min-volts の既定値[V]。
-const defaultSupplyMinVolts = 4.8
+// フラグの既定値。
+const (
+	defaultSupplyMinVolts = 4.8  // -supply-min-volts[V]
+	defaultFFTSize        = 9600 // -fft-size（48 kHz で 0.2 秒、bin 5 Hz。IEC 61000-4-7 の窓と同じ長さ）
+	// defaultSignalMin は -signal-min（フルスケール振幅に対する比）。HAT では 100 V のときの振幅が ZMPT 系統で
+	// 約 0.7、9VAC 系統で約 0.54 なので、系統で約 7〜9 V にあたる。停電時に残る誘導などの大きさは実機で確かめる。
+	defaultSignalMin = 0.05
+)
 
 // parseFlags はコマンドライン引数 args（args[0] はプログラム名）を解釈し、確定した Config を返す。
 // 解釈の失敗と使い方（-h）は out に表示する。-h なら flag.ErrHelp、解釈できなければ ErrUsage を包んで返す。
@@ -25,6 +31,13 @@ func parseFlags(args []string, out io.Writer) (*config.Config, error) {
 
 	c := &config.Config{}
 	fs.StringVar(&c.Listen, "listen", ":9100", "HTTP listen address for /metrics")
+	fs.Float64Var(
+		&c.SignalMin,
+		"signal-min",
+		defaultSignalMin,
+		"minimum signal amplitude as a fraction of the input full scale; below it (e.g. an outage) "+
+			"frequency, crest factor, THD, harmonics and flicker are not reported and transients are not counted",
+	)
 
 	windowMs := zmptFlags(fs, c)
 	pstMs := soundcardFlags(fs, c)
@@ -92,12 +105,23 @@ func soundcardFlags(fs *flag.FlagSet, c *config.Config) *int {
 		1,
 		"arecord -c: 1, or 2 (left = spectrum, right = ZMPT with -zmpt-source i2s)",
 	)
-	fs.IntVar(&c.FFTSize, "fft-size", 8192, "FFT size (power of two)")
+	fs.IntVar(
+		&c.FFTSize,
+		"fft-size",
+		defaultFFTSize,
+		"FFT size; a multiple of -audio-rate/10 so 50/60 Hz and harmonics fall on bins (48 kHz: 4800, 9600)",
+	)
 	fs.Float64Var(&c.TransientK, "transient-k", 1.6, "transient threshold as multiple of expected peak")
 
 	pstMs := fs.Int("pst-window-ms", 10000, "flicker (Pst) evaluation window [ms]")
 
 	fs.Float64Var(&c.PstGain, "pst-gain", 50.0, "scale factor for simplified flicker indicator")
+	fs.BoolVar(
+		&c.ZmptSpectrum,
+		"zmpt-spectrum",
+		false,
+		"also run the spectral analysis on the ZMPT waveform (needs -zmpt-source i2s; source=\"zmpt\")",
+	)
 
 	return pstMs
 }

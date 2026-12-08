@@ -14,28 +14,24 @@ func newTransientDetector(sampleRate int, k float64) transientDetector {
 	return transientDetector{k: k, refractory: sampleRate / 1000} // 1ms 不感
 }
 
-// count は 1 ブロック分の過渡を数える。dc はブロックの平均。
-func (d *transientDetector) count(buf []float64, dc float64) {
-	var sq float64
-
-	for _, v := range buf {
-		x := v - dc
-		sq += x * x
+// count は 1 ブロック分の過渡を数える。s は DC 除去済みのブロック、rms はその RMS。
+// しきい値はブロックの RMS から決めるので、信号の無いブロック（雑音だけ）を渡すと雑音を数えてしまう。
+// 呼び出し側で信号の有無を確かめてから渡す。
+func (d *transientDetector) count(s []float64, rms float64) {
+	thr := rms * math.Sqrt2 * d.k
+	if thr <= 0 {
+		return
 	}
 
-	rmsT := math.Sqrt(sq / float64(len(buf)))
-	expPeak := rmsT * math.Sqrt2
-	thr := expPeak * d.k
-
 	cool := 0
-	for _, v := range buf {
+	for _, v := range s {
 		if cool > 0 {
 			cool--
 
 			continue
 		}
 
-		if math.Abs(v-dc) > thr && thr > 0 {
+		if math.Abs(v) > thr {
 			d.total++
 			cool = d.refractory
 		}

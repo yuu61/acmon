@@ -3,6 +3,7 @@ package cli
 import (
 	"acmon/internal/application"
 	"acmon/internal/config"
+	"acmon/internal/domain/dsp"
 	"acmon/internal/domain/spectrum"
 	"acmon/internal/domain/supply"
 	"acmon/internal/domain/voltage"
@@ -13,8 +14,22 @@ import (
 // 設定（config.Config）から各層の部品の設定への写像。部品の組み立て（run.go）から切り離して、
 // 取り違えをテストで確かめられるようにしておく。
 
-// voltageSettings は ZMPT 系統の解析の設定を、選んだ入力元（-zmpt-source）のサンプルレートと校正係数で作る。
+// 入力の値域。振り切れ（値域の端から 2% の内側）と信号の有無の判定に使う。
+var (
+	// spiRange は MCP3208 のカウントの値域。HAT の ZMPT 系統は OP アンプが GND から約 25 mV（約 34 カウント）で
+	// 先に飽和するが、それも端から 2%（40 カウント以下）の内側に入る。
+	spiRange = dsp.Range{Min: 0, Max: mcp3208.FullScale - 1}
+	// pcmRange は arecord の PCM を正規化した値域。
+	pcmRange = dsp.Range{Min: -1, Max: 1}
+)
+
+// voltageSettings は ZMPT 系統の解析の設定を、選んだ入力元（-zmpt-source）のサンプルレート・校正係数・値域で作る。
 func voltageSettings(cfg *config.Config) voltage.Settings {
+	input := spiRange
+	if cfg.ZmptOnI2S() {
+		input = pcmRange
+	}
+
 	return voltage.Settings{
 		SampleRate:  float64(cfg.ZmptSampleRate()),
 		Window:      cfg.ZmptWindow,
@@ -24,6 +39,8 @@ func voltageSettings(cfg *config.Config) voltage.Settings {
 			Swell:      cfg.SwellVolts,
 			Hysteresis: cfg.EventHystV,
 		},
+		Input:     input,
+		MinSignal: cfg.SignalMin,
 	}
 }
 
@@ -36,7 +53,8 @@ func supplySettings(cfg *config.Config) supply.Settings {
 	}
 }
 
-// spectrumSettings はサウンドカード系統のスペクトル解析の設定を作る。
+// spectrumSettings はサウンドカードのスペクトル解析の設定を作る（L ch の 9VAC 系統と、-zmpt-spectrum のときの
+// R ch の ZMPT 系統で共通）。
 func spectrumSettings(cfg *config.Config) spectrum.Settings {
 	return spectrum.Settings{
 		SampleRate:    cfg.AudioRate,
@@ -44,6 +62,8 @@ func spectrumSettings(cfg *config.Config) spectrum.Settings {
 		TransientK:    cfg.TransientK,
 		FlickerWindow: cfg.PstWindow,
 		FlickerGain:   cfg.PstGain,
+		Input:         pcmRange,
+		MinSignal:     cfg.SignalMin,
 	}
 }
 

@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"testing"
+	"time"
 )
 
 // validConfig は既定値相当の正しい設定を返す（各ケースで 1 項目ずつ崩す）。
@@ -12,10 +13,13 @@ func validConfig() *Config {
 		EnableSoundcard: true,
 		ZmptSource:      ZmptSourceSPI,
 		ZmptRate:        8000,
+		ZmptWindow:      200 * time.Millisecond,
 		AudioRate:       48000,
 		ADCChannel:      0,
 		AudioChannels:   1,
 		AudioFormat:     AudioFormatS32,
+		FFTSize:         9600,
+		SignalMin:       0.05,
 		SupplyChannel:   SupplyDisabled,
 		SupplyDivider:   2,
 		ADCVref:         3,
@@ -26,11 +30,7 @@ func validConfig() *Config {
 func TestValidate(t *testing.T) {
 	t.Parallel()
 
-	cases := []struct {
-		name string
-		mod  func(c *Config)
-		ok   bool
-	}{
+	cases := []validateCase{
 		{name: "defaults", mod: func(*Config) {}, ok: true},
 		{name: "bad source", mod: func(c *Config) { c.ZmptSource = "usb" }},
 		{name: "3 channels", mod: func(c *Config) { c.AudioChannels = 3 }},
@@ -57,6 +57,53 @@ func TestValidate(t *testing.T) {
 		}, ok: true},
 		{name: "supply bad divider", mod: func(c *Config) { c.SupplyChannel, c.SupplyDivider = 7, 0 }},
 	}
+
+	checkValidate(t, cases)
+}
+
+// TestValidateAnalysis は解析の設定（FFT のブロック長・信号ありの最小振幅・ZMPT 系統のスペクトル）の検査を検証する。
+// FFT のブロック長は bin 幅（-audio-rate / -fft-size）が 10 Hz を割り切るものに限る。
+func TestValidateAnalysis(t *testing.T) {
+	t.Parallel()
+
+	checkValidate(t, []validateCase{
+		{name: "fft 4800", mod: func(c *Config) { c.FFTSize = 4800 }, ok: true},
+		{name: "fft 8192 off-bin", mod: func(c *Config) { c.FFTSize = 8192 }},
+		{name: "fft 0", mod: func(c *Config) { c.FFTSize = 0 }},
+		{name: "fft 8820 at 44.1k", mod: func(c *Config) { c.AudioRate, c.FFTSize = 44100, 8820 }, ok: true},
+		{name: "fft 9600 at 44.1k", mod: func(c *Config) { c.AudioRate = 44100 }},
+		{name: "audio rate 0", mod: func(c *Config) { c.AudioRate, c.ZmptRate = 0, 8000 }},
+		{name: "fft ignored when soundcard off", mod: func(c *Config) {
+			c.EnableSoundcard, c.FFTSize = false, 8192
+		}, ok: true},
+		{name: "zmpt window 50ms", mod: func(c *Config) { c.ZmptWindow = 50 * time.Millisecond }, ok: true},
+		{name: "zmpt window 40ms", mod: func(c *Config) { c.ZmptWindow = 40 * time.Millisecond }},
+		{name: "zmpt window ignored when zmpt off", mod: func(c *Config) {
+			c.EnableZMPT, c.ZmptWindow = false, 0
+		}, ok: true},
+		{name: "signal-min 0", mod: func(c *Config) { c.SignalMin = 0 }, ok: true},
+		{name: "signal-min 1", mod: func(c *Config) { c.SignalMin = 1 }},
+		{name: "signal-min negative", mod: func(c *Config) { c.SignalMin = -0.1 }},
+		{name: "zmpt-spectrum with i2s", mod: func(c *Config) {
+			c.ZmptSource, c.AudioChannels, c.ZmptSpectrum = ZmptSourceI2S, 2, true
+		}, ok: true},
+		{name: "zmpt-spectrum needs i2s", mod: func(c *Config) { c.ZmptSpectrum = true }},
+		{name: "zmpt-spectrum needs zmpt", mod: func(c *Config) {
+			c.ZmptSource, c.AudioChannels, c.ZmptSpectrum, c.EnableZMPT = ZmptSourceI2S, 2, true, false
+		}},
+	})
+}
+
+// validateCase は既定の設定を mod で 1 項目崩したときに、検査を通るか（ok）。
+type validateCase struct {
+	name string
+	mod  func(c *Config)
+	ok   bool
+}
+
+// checkValidate は各ケースの検査の結果を確かめる。
+func checkValidate(t *testing.T, cases []validateCase) {
+	t.Helper()
 
 	for _, tc := range cases {
 		c := validConfig()

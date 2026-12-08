@@ -64,36 +64,52 @@ func MaxAbs(s []float64) float64 {
 
 // ZeroCrossFrequency は立ち上がりゼロクロスのタイムスタンプを線形補間して周波数を出す。
 // s は DC 除去済み信号、tsec は各サンプルの単調増加秒タイムスタンプ。
-// 検出不能時は 0 を返す。
-func ZeroCrossFrequency(s, tsec []float64) float64 {
+// hyst はヒステリシス（s の単位、0 以上）: 一度 -hyst を下回るまで次の立ち上がりを数えない。ゼロ付近の雑音で
+// 1 周期に何度も横切っても 1 回と数える。
+// 周期の数はクロスの本数ではなく、最初と最後のクロスの間隔をクロスの間隔の中央値で割って決める。瞬停などで
+// クロスが欠けても（あるいは余分に出ても、半数未満なら）周波数がずれない。検出不能時は 0 を返す。
+func ZeroCrossFrequency(s, tsec []float64, hyst float64) float64 {
 	if len(s) != len(tsec) || len(s) < 2 {
 		return 0
 	}
 
-	first, last, n := collectCrossings(s, tsec)
-	if n < 2 {
+	tc := crossings(s, tsec, hyst)
+	if len(tc) < 2 {
 		return 0
 	}
 
-	dt := last - first
-	if dt <= 0 {
+	dt := tc[len(tc)-1] - tc[0]
+
+	spacing := make([]float64, len(tc)-1)
+	for i := range spacing {
+		spacing[i] = tc[i+1] - tc[i]
+	}
+
+	med := Median(spacing)
+	if dt <= 0 || med <= 0 {
 		return 0
 	}
 
-	return float64(n-1) / dt
+	return math.Round(dt/med) / dt
 }
 
-// collectCrossings は立ち上がりゼロクロスを走査し、最初と最後の補間時刻および
-// 検出本数を返す。各クロスは s[i-1]→s[i] の間で線形補間する。
-func collectCrossings(s, tsec []float64) (float64, float64, int) {
-	var first, last float64
+// crossings は立ち上がりゼロクロスの時刻を返す。各クロスは s[i-1]→s[i] の間で線形補間する。
+// -hyst を下回ってからの最初のクロスだけを数える。
+func crossings(s, tsec []float64, hyst float64) []float64 {
+	var tc []float64
 
-	count := 0
+	armed := s[0] < -hyst
 
 	for i := 1; i < len(s); i++ {
-		if s[i-1] >= 0 || s[i] < 0 {
+		if s[i] < -hyst {
+			armed = true
+		}
+
+		if !armed || s[i-1] >= 0 || s[i] < 0 {
 			continue
 		}
+
+		armed = false
 
 		denom := s[i] - s[i-1]
 
@@ -102,16 +118,10 @@ func collectCrossings(s, tsec []float64) (float64, float64, int) {
 			frac = -s[i-1] / denom
 		}
 
-		tc := tsec[i-1] + frac*(tsec[i]-tsec[i-1])
-		if count == 0 {
-			first = tc
-		}
-
-		last = tc
-		count++
+		tc = append(tc, tsec[i-1]+frac*(tsec[i]-tsec[i-1]))
 	}
 
-	return first, last, count
+	return tc
 }
 
 // ClusterAmplitude は中心 bin とその左右 ±1 bin のパワーを合算した振幅を返す。

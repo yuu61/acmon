@@ -1,6 +1,7 @@
 package dsp
 
 import (
+	"fmt"
 	"math"
 	"testing"
 
@@ -57,11 +58,200 @@ func TestZeroCrossFrequency(t *testing.T) {
 		tsec[i] = float64(i) / rate
 	}
 
-	testkit.Approx(t, "ZeroCrossFrequency 60Hz", ZeroCrossFrequency(s, tsec), freq, 0.2)
+	testkit.Approx(t, "ZeroCrossFrequency 60Hz", ZeroCrossFrequency(s, tsec, 0), freq, 0.2)
 
 	// 異常系: 長さ不一致・短すぎる入力は 0。
-	testkit.Approx(t, "len mismatch", ZeroCrossFrequency([]float64{1, -1, 1}, []float64{0}), 0, 1e-9)
-	testkit.Approx(t, "too short", ZeroCrossFrequency([]float64{1}, []float64{0}), 0, 1e-9)
+	testkit.Approx(t, "len mismatch", ZeroCrossFrequency([]float64{1, -1, 1}, []float64{0}, 0), 0, 1e-9)
+	testkit.Approx(t, "too short", ZeroCrossFrequency([]float64{1}, []float64{0}, 0), 0, 1e-9)
+}
+
+// TestZeroCrossMissing は瞬停でゼロクロスが欠けても（1 周期・2 周期）周波数がずれないことを検証する。
+// クロスの本数で割ると、1 周期の欠けで 60 Hz が約 55 Hz に見えていた。
+func TestZeroCrossMissing(t *testing.T) {
+	t.Parallel()
+
+	const (
+		rate = 8000.0
+		freq = 60.0
+		n    = 1600 // 0.2 秒 = 12 周期
+	)
+
+	for _, cycles := range []float64{1, 2} {
+		s := testkit.Sine(n, freq, rate)
+		tsec := make([]float64, n)
+
+		for i := range s {
+			tsec[i] = float64(i) / rate
+			if tsec[i] >= 0.0813 && tsec[i] < 0.0813+cycles/freq {
+				s[i] = 0
+			}
+		}
+
+		testkit.Approx(t, fmt.Sprintf("%v cycles missing", cycles),
+			ZeroCrossFrequency(s, tsec, ZeroCrossHysteresis), freq, 0.01)
+	}
+}
+
+// TestZeroCrossHysteresis はゼロ付近の雑音で 1 周期に何度も横切っても、ヒステリシスがあれば 1 回と数えることを
+// 検証する（ヒステリシスが無いと周波数が何倍にも出る）。
+func TestZeroCrossHysteresis(t *testing.T) {
+	t.Parallel()
+
+	const (
+		rate = 8000.0
+		freq = 60.0
+		n    = 1600 // 0.2 秒 = 12 周期
+	)
+
+	s := testkit.Sine(n, freq, rate)
+	tsec := make([]float64, n)
+
+	for i := range s {
+		tsec[i] = float64(i) / rate
+		// 振幅の 5% の ±交互の雑音（1 サンプルの傾き 4.7% より大きい）: ゼロ付近で符号が何度も変わる
+		if i%2 == 0 {
+			s[i] += 0.05
+		} else {
+			s[i] -= 0.05
+		}
+	}
+
+	if got := ZeroCrossFrequency(s, tsec, 0); got < 2*freq {
+		t.Errorf("without hysteresis: got %v, want spurious crossings (> %v)", got, 2*freq)
+	}
+
+	testkit.Approx(t, "with hysteresis", ZeroCrossFrequency(s, tsec, ZeroCrossHysteresis), freq, 0.2)
+}
+
+// cycleCase は CycleRMS に流す正弦波（振幅 1）の条件。
+type cycleCase struct {
+	name   string
+	rate   float64
+	freq   float64
+	jitter float64 // サンプル周期に対する時刻の揺れ（±、交互）
+	drop   int     // この数ごとに 1 サンプル捨てる（0 なら捨てない）
+	tol    float64
+}
+
+// runCycleRMS は tc の正弦波を 1 秒ぶん CycleRMS に流し、出てきた 1 周期 RMS を返す。
+func runCycleRMS(tc cycleCase) []float64 {
+	var (
+		c   CycleRMS
+		out []float64
+	)
+
+	c.SetPeriod(1 / tc.freq)
+
+	for i := range int(tc.rate) {
+		if tc.drop > 0 && i%tc.drop == 0 {
+			continue
+		}
+
+		ts := float64(i) / tc.rate
+		if i%2 == 1 {
+			ts += tc.jitter / tc.rate
+		}
+
+		if rms, ok := c.Add(math.Sin(2*math.Pi*tc.freq*ts), ts); ok {
+			out = append(out, rms)
+		}
+	}
+
+	return out
+}
+
+// TestCycleRMS は 1 周期 RMS が半周期ごとに出ること、サンプル数で割り切れない周期・時刻の揺れ・欠けたサンプルでも
+// 正弦波の RMS（振幅 / √2）になることを検証する。
+func TestCycleRMS(t *testing.T) {
+	t.Parallel()
+
+	cases := []cycleCase{
+		{name: "48k 60Hz", rate: 48000, freq: 60, tol: 1e-6},
+		{name: "48k 49.8Hz", rate: 48000, freq: 49.8, tol: 1e-6},
+		{name: "8k 60.2Hz", rate: 8000, freq: 60.2, tol: 1e-4},
+		{name: "8k 50Hz jitter+drops", rate: 8000, freq: 50, jitter: 0.3, drop: 97, tol: 2e-3},
+	}
+
+	for _, tc := range cases {
+		out := runCycleRMS(tc)
+
+		// 1 秒で半周期は 2×freq 個。最初の 1 周期は出ないので 2 個少ない
+		if want := int(2*tc.freq) - 2; len(out) < want-1 || len(out) > want+1 {
+			t.Errorf("%s: emitted %d, want about %d", tc.name, len(out), want)
+		}
+
+		for _, rms := range out {
+			testkit.Approx(t, tc.name, rms, 1/math.Sqrt2, tc.tol)
+		}
+	}
+}
+
+// TestCycleRMSStop は周期が未設定・0 のときに何も出さないこと、半周期より長い途切れで区切り直すことを検証する。
+func TestCycleRMSStop(t *testing.T) {
+	t.Parallel()
+
+	var idle CycleRMS
+	if _, ok := idle.Add(1, 0); ok {
+		t.Error("zero value must not emit")
+	}
+
+	var c CycleRMS
+	c.SetPeriod(1.0 / 60)
+
+	if c.Period() != 1.0/60 {
+		t.Errorf("Period = %v", c.Period())
+	}
+
+	for i := range 400 {
+		c.Add(1, float64(i)/8000)
+	}
+
+	// 途切れをまたいだ 1 周期は出さない
+	if _, ok := c.Add(1, 1.0); ok {
+		t.Error("must restart after a gap")
+	}
+
+	c.SetPeriod(0)
+
+	if _, ok := c.Add(1, 1.001); ok || c.Period() != 0 {
+		t.Error("stopped CycleRMS must not emit")
+	}
+}
+
+// TestRange は振り切れの判定と信号の有無の判定を検証する。
+func TestRange(t *testing.T) {
+	t.Parallel()
+
+	spi := Range{Min: 0, Max: 4095}
+	testkit.Approx(t, "FullScale", spi.FullScale(), 2047.5, 1e-9)
+
+	// 端から 2% × 2047.5 = 40.95 カウントの内側を数える
+	for _, tc := range []struct {
+		v    float64
+		want bool
+	}{{0, true}, {40, true}, {41, false}, {2048, false}, {4054, false}, {4055, true}, {4095, true}} {
+		if got := spi.NearLimit(tc.v); got != tc.want {
+			t.Errorf("NearLimit(%v) = %t, want %t", tc.v, got, tc.want)
+		}
+	}
+
+	if got := (Range{Min: -1, Max: 1}).CountNearLimit([]float64{-1, -0.99, -0.97, 0, 0.97, 0.985}); got != 3 {
+		t.Errorf("CountNearLimit = %d, want 3", got)
+	}
+
+	if (Range{}).NearLimit(0) {
+		t.Error("unset range must not report clipping")
+	}
+
+	// 振幅 = rms × √2 がフルスケール振幅の 5% 以上か
+	pcm := Range{Min: -1, Max: 1}
+	if !pcm.HasSignal(0.05/math.Sqrt2, 0.05) || pcm.HasSignal(0.049/math.Sqrt2, 0.05) {
+		t.Error("HasSignal threshold")
+	}
+
+	if !(Range{}).HasSignal(0, 0.05) {
+		t.Error("unset range must report a signal")
+	}
 }
 
 func TestHann(t *testing.T) {

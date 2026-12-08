@@ -1,10 +1,12 @@
 package voltage
 
 import (
+	"fmt"
 	"math"
 	"testing"
 	"time"
 
+	"acmon/internal/domain/dsp"
 	"acmon/internal/testkit"
 )
 
@@ -78,6 +80,7 @@ func TestJudge(t *testing.T) {
 
 // TestAnalyzerI2S は I2S（48kHz、正規化サンプル）の入力を合成正弦波で窓に流し、
 // 校正係数の掛け方・周波数・実測レート・クレストファクタ・サグ判定を検証する。
+// サグは半周期ごとの 1 周期 RMS で数え、その DC と周期は直前の窓から取るので、2 つ目の窓から数える。
 func TestAnalyzerI2S(t *testing.T) {
 	t.Parallel()
 
@@ -94,6 +97,8 @@ func TestAnalyzerI2S(t *testing.T) {
 		Window:      200 * time.Millisecond,
 		Calibration: cal,
 		Thresholds:  Thresholds{Sag: 95, Swell: 107, Hysteresis: 1},
+		Input:       dsp.Range{Min: -1, Max: 1},
+		MinSignal:   0.05,
 	}, testkit.Clock(wall))
 
 	if a.WindowSamples() != 9600 {
@@ -103,30 +108,27 @@ func TestAnalyzerI2S(t *testing.T) {
 	period := time.Duration(math.Round(float64(time.Second) / rate))
 	a.Reset(t0.Add(-period))
 
-	var (
-		snap Snapshot
-		done int
-	)
-
-	for i, v := range testkit.Sine(a.WindowSamples(), fund, rate) {
-		// DC は除去される
-		if s, ok := a.Add(1.0+amp*v, t0.Add(time.Duration(float64(i)/rate*float64(time.Second)))); ok {
-			snap = s
-			done++
-		}
+	// DC（0.1）は除去される
+	samples := testkit.Sine(2*a.WindowSamples(), fund, rate)
+	for i := range samples {
+		samples[i] = 0.1 + amp*samples[i]
 	}
 
-	if done != 1 {
-		t.Fatalf("windows completed = %d, want 1", done)
+	snaps := addAll(a, samples, rate)
+	if len(snaps) != 2 {
+		t.Fatalf("windows completed = %d, want 2", len(snaps))
 	}
+
+	snap := snaps[1]
 
 	testkit.Approx(t, "VoltageRMS", snap.VoltageRMS, 90, 0.01)
 	testkit.Approx(t, "FrequencyHz", snap.FrequencyHz, fund, 0.001)
 	testkit.Approx(t, "SampleRate", snap.SampleRate, rate, 0.01)
 	testkit.Approx(t, "CrestFactor", snap.CrestFactor, math.Sqrt2, 0.001)
 
-	if snap.SagTotal != 1 || snap.SwellTotal != 0 {
-		t.Errorf("sag=%d swell=%d, want 1/0", snap.SagTotal, snap.SwellTotal)
+	// 最初の窓では DC と周期が決まっていないので数えない
+	if snaps[0].SagTotal != 0 || snap.SagTotal != 1 || snap.SwellTotal != 0 {
+		t.Errorf("sag=%d→%d swell=%d, want 0→1/0", snaps[0].SagTotal, snap.SagTotal, snap.SwellTotal)
 	}
 
 	if len(a.raw) != 0 {
@@ -191,4 +193,304 @@ func TestAnalyzerOverrun(t *testing.T) {
 	if !ok || snap.Overruns != 2 {
 		t.Errorf("ok=%t overruns=%d, want true/2", ok, snap.Overruns)
 	}
+}
+
+// addAll は samples を rate[SPS] の等間隔の時刻（t0 から）で a に流し、埋まった窓の結果を順に返す。
+func addAll(a *Analyzer, samples []float64, rate float64) []Snapshot {
+	var snaps []Snapshot
+
+	for i, v := range samples {
+		if s, ok := a.Add(v, t0.Add(time.Duration(float64(i)/rate*float64(time.Second)))); ok {
+			snaps = append(snaps, s)
+		}
+	}
+
+	return snaps
+}
+
+// SPI（MCP3208）の HAT の設計値: VMID 2048 カウント、100 V で 1020.4 カウント RMS（校正係数 0.098）。
+const (
+	spiMid     = 2048.0
+	spiCal     = 0.098
+	spiRate    = 8000.0
+	i2sRate    = 48000.0
+	i2sCal     = 187.0
+	nominalRMS = 100.0
+)
+
+// lineSource は合成の系統電圧の入力元（SPI か I2S）。
+type lineSource struct {
+	name  string
+	rate  float64
+	cal   float64
+	mid   float64
+	input dsp.Range
+}
+
+var lineSources = []lineSource{
+	{name: "spi", rate: spiRate, cal: spiCal, mid: spiMid, input: dsp.Range{Min: 0, Max: 4095}},
+	{name: "i2s", rate: i2sRate, cal: i2sCal, mid: 0, input: dsp.Range{Min: -1, Max: 1}},
+}
+
+// newLineAnalyzer は src の入力元・既定のしきい値（95/107 V、ヒステリシス 1 V）の解析器を返す。
+func newLineAnalyzer(src lineSource) *Analyzer {
+	a := NewAnalyzer(Settings{
+		SampleRate:  src.rate,
+		Window:      200 * time.Millisecond,
+		Calibration: src.cal,
+		Thresholds:  Thresholds{Sag: 95, Swell: 107, Hysteresis: 1},
+		Input:       src.input,
+		MinSignal:   0.05,
+	}, testkit.Clock(t0))
+	a.Reset(t0.Add(-time.Duration(float64(time.Second) / src.rate)))
+
+	return a
+}
+
+// feed は時刻 [0, dur) の系統電圧 volts(t)[V 瞬時値] を src の単位にして a に流し、最後の窓の結果を返す。
+func feed(a *Analyzer, src lineSource, dur float64, volts func(t float64) float64) Snapshot {
+	var last Snapshot
+
+	n := int(dur * src.rate)
+	for i := range n {
+		ts := float64(i) / src.rate
+		if s, ok := a.Add(src.mid+volts(ts)/src.cal, t0.Add(time.Duration(ts*float64(time.Second)))); ok {
+			last = s
+		}
+	}
+
+	return last
+}
+
+// sine は実効値 rms[V]・周波数 f の瞬時値。
+func sine(rms, f float64) func(t float64) float64 {
+	return func(t float64) float64 { return rms * math.Sqrt2 * math.Sin(2*math.Pi*f*t) }
+}
+
+// dip は sine(nominalRMS, f) を、t が [from, from+cycles/f) の間だけ depth 倍にした瞬時値。
+func dip(f, from, cycles, depth float64) func(t float64) float64 {
+	return func(t float64) float64 {
+		v := sine(nominalRMS, f)(t)
+		if t >= from && t < from+cycles/f {
+			v *= depth
+		}
+
+		return v
+	}
+}
+
+// TestShortDipsCounted は 200 ms の窓では薄まって見えない短いサグ（1 周期の 0%・50%）と、窓の境目をまたぐサグを、
+// 半周期ごとの 1 周期 RMS で数えることを検証する（窓の RMS ではそれぞれ 95.7 V・96.8 V・93 V 台にしかならない）。
+func TestShortDipsCounted(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name         string
+		from, cycles float64 // 落ち込みの始まり[s]（基本波の周期の倍数からずらす）と長さ[周期]
+		depth        float64
+		wantSag      uint64
+		wantSwell    uint64
+		f            float64
+	}{
+		{name: "1 cycle to 0%", from: 0.5013, cycles: 1, depth: 0, wantSag: 1, f: 60},
+		{name: "1 cycle to 50%", from: 0.5037, cycles: 1, depth: 0.5, wantSag: 1, f: 50},
+		{
+			name:    "2 cycles to 50% across the window boundary",
+			from:    0.6 - 1.0/60,
+			cycles:  2,
+			depth:   0.5,
+			wantSag: 1,
+			f:       60,
+		},
+		{name: "1 cycle to 115%", from: 0.5021, cycles: 1, depth: 1.15, wantSwell: 1, f: 60},
+		{name: "2 cycles to 0%", from: 0.5013, cycles: 2, depth: 0, wantSag: 1, f: 60},
+		{name: "2 cycles to 0% at 50 Hz", from: 0.5013, cycles: 2, depth: 0, wantSag: 1, f: 50},
+	}
+
+	for _, src := range lineSources {
+		for _, tc := range cases {
+			name := fmt.Sprintf("%s %s", src.name, tc.name)
+			a := newLineAnalyzer(src)
+			snap := feed(a, src, 1.2, dip(tc.f, tc.from, tc.cycles, tc.depth))
+
+			if snap.SagTotal != tc.wantSag || snap.SwellTotal != tc.wantSwell {
+				t.Errorf(
+					"%s: sag=%d swell=%d, want %d/%d",
+					name,
+					snap.SagTotal,
+					snap.SwellTotal,
+					tc.wantSag,
+					tc.wantSwell,
+				)
+			}
+		}
+	}
+}
+
+// TestSteadyNoEvents は公称値からずれた周波数（±0.2 Hz）の正弦波で、半周期 RMS がしきい値（±5%・+7%）を誤って
+// 越えないこと（窓の長さが系統の周期に合っていること）と、電圧・周波数を検証する。
+func TestSteadyNoEvents(t *testing.T) {
+	t.Parallel()
+
+	for _, src := range lineSources {
+		for _, f := range []float64{49.8, 50, 50.2, 59.8, 60, 60.2} {
+			name := fmt.Sprintf("%s %.1fHz", src.name, f)
+			a := newLineAnalyzer(src)
+			snap := feed(a, src, 3, sine(nominalRMS, f))
+
+			if snap.SagTotal != 0 || snap.SwellTotal != 0 || snap.ClippedTotal != 0 {
+				t.Errorf(
+					"%s: sag=%d swell=%d clipped=%d, want 0",
+					name,
+					snap.SagTotal,
+					snap.SwellTotal,
+					snap.ClippedTotal,
+				)
+			}
+
+			if !snap.SignalPresent {
+				t.Errorf("%s: SignalPresent = false", name)
+			}
+
+			testkit.Approx(t, name+" V", snap.VoltageRMS, nominalRMS, 0.3)
+			testkit.Approx(t, name+" Hz", snap.FrequencyHz, f, 0.01)
+			testkit.Approx(t, name+" period", a.cycle.Period(), 1/f, 1e-5)
+		}
+	}
+}
+
+// TestNoSignal は停電（信号が無く ±2 LSB の雑音だけ）の窓で、周波数・クレストファクタを出さず（0）、
+// 電圧は出し続け、停電をサグとして 1 回数えることを検証する。ヒステリシスの無いゼロクロスでは
+// 雑音を数えて周波数が約 1.9 kHz になっていた。
+func TestNoSignal(t *testing.T) {
+	t.Parallel()
+
+	src := lineSources[0]
+	a := newLineAnalyzer(src)
+	feed(a, src, 1, sine(nominalRMS, 60))
+
+	noise := []float64{2, -1, 0, 1, -2, 1, -1, 0, 2, -2, 0, 1}
+	i := 0
+	snap := feed(a, src, 1, func(float64) float64 {
+		i++
+
+		return noise[i%len(noise)] * src.cal
+	})
+
+	if snap.SignalPresent || snap.FrequencyHz != 0 || snap.FreqDeviation != 0 || snap.CrestFactor != 0 {
+		t.Errorf("no signal: present=%t f=%v dev=%v crest=%v, want false/0/0/0",
+			snap.SignalPresent, snap.FrequencyHz, snap.FreqDeviation, snap.CrestFactor)
+	}
+
+	if snap.VoltageRMS <= 0 || snap.VoltageRMS > 1 {
+		t.Errorf("no signal: V = %v, want the residual (0 < V <= 1)", snap.VoltageRMS)
+	}
+
+	if snap.SagTotal != 1 {
+		t.Errorf("interruption: sag = %d, want 1", snap.SagTotal)
+	}
+
+	// 復帰したら周波数を出し直す
+	snap = feed(a, src, 0.6, sine(nominalRMS, 60))
+	if !snap.SignalPresent || math.Abs(snap.FrequencyHz-60) > 0.01 {
+		t.Errorf("recovered: present=%t f=%v", snap.SignalPresent, snap.FrequencyHz)
+	}
+}
+
+// TestClipped は値域の端（SPI の上限 139.6 V 付近）を越える電圧でサンプルを振り切れとして数えることを検証する。
+func TestClipped(t *testing.T) {
+	t.Parallel()
+
+	src := lineSources[0]
+	a := newLineAnalyzer(src)
+	clip := func(t float64) float64 {
+		// ADC の値域（0〜4095）に収めたうえで、145 V の正弦波を流す
+		c := spiMid + sine(145, 60)(t)/spiCal
+
+		return (math.Max(0, math.Min(4095, c)) - spiMid) * spiCal
+	}
+
+	snap := feed(a, src, 0.2, clip)
+	if snap.ClippedTotal == 0 {
+		t.Error("145 V: ClippedTotal = 0, want > 0")
+	}
+}
+
+// TestDipAwayFromNominal は、落ち込みでゼロクロスが欠けた窓の後も、しきい値の近く（97 V・104 V）で誤ってサグ・
+// スウェルを数えないことを検証する。ゼロクロスの本数から周波数を出すと、1 周期の欠けで 55 Hz 前後に見え、
+// その周期で 1 周期 RMS を取ると次の窓の値が ±5% ほど揺れる。
+func TestDipAwayFromNominal(t *testing.T) {
+	t.Parallel()
+
+	type dipCase struct {
+		src           lineSource
+		base, f, size float64
+	}
+
+	cases := make([]dipCase, 0, 8*len(lineSources))
+
+	for _, src := range lineSources {
+		for _, base := range []float64{97, 104} {
+			for _, f := range []float64{50, 60} {
+				cases = append(cases, dipCase{src, base, f, 1}, dipCase{src, base, f, 2})
+			}
+		}
+	}
+
+	for _, tc := range cases {
+		snap := feed(newLineAnalyzer(tc.src), tc.src, 1.6, dropTo0(sine(tc.base, tc.f), 0.5013, tc.size/tc.f))
+		if snap.SagTotal != 1 || snap.SwellTotal != 0 {
+			t.Errorf("%s %.0fV %.0fHz %.0f cycles to 0%%: sag=%d swell=%d, want 1/0",
+				tc.src.name, tc.base, tc.f, tc.size, snap.SagTotal, snap.SwellTotal)
+		}
+	}
+}
+
+// dropTo0 は v を、t が [from, from+dur) の間だけ 0 にした瞬時値。
+func dropTo0(v func(t float64) float64, from, dur float64) func(t float64) float64 {
+	return func(t float64) float64 {
+		if t >= from && t < from+dur {
+			return 0
+		}
+
+		return v(t)
+	}
+}
+
+// TestShortGapNoEvents は SPI のサンプルが数 ms 欠けても（半周期より短い途切れ）、誤ってサグ・スウェルを数えない
+// ことを検証する。欠けを 1 本の台形でつなぐと、4 ms で 1 周期 RMS が ±7% ほどずれる。
+func TestShortGapNoEvents(t *testing.T) {
+	t.Parallel()
+
+	for _, f := range []float64{50, 60} {
+		for _, gap := range []int{7, 8, 16, 32, 48, 64} {
+			if snap := feedWithGap(f, gap); snap.SagTotal != 0 || snap.SwellTotal != 0 {
+				t.Errorf("%.0fHz gap %d samples: sag=%d swell=%d, want 0/0", f, gap, snap.SagTotal, snap.SwellTotal)
+			}
+		}
+	}
+}
+
+// feedWithGap は SPI に 100 V・f の正弦波を 2 秒流し、0.5 秒から gap サンプル（gap × 125 µs）を欠かせて、
+// 最後の窓の結果を返す。
+func feedWithGap(f float64, gap int) Snapshot {
+	src := lineSources[0]
+	a := newLineAnalyzer(src)
+
+	var snap Snapshot
+
+	for i := range int(2 * src.rate) {
+		if i >= 4000 && i < 4000+gap {
+			continue
+		}
+
+		ts := float64(i) / src.rate
+
+		s, ok := a.Add(src.mid+sine(nominalRMS, f)(ts)/src.cal, t0.Add(time.Duration(ts*float64(time.Second))))
+		if ok {
+			snap = s
+		}
+	}
+
+	return snap
 }
