@@ -4,7 +4,6 @@ import (
 	"time"
 
 	"acmon/internal/domain/spectrum"
-	"acmon/internal/domain/supply"
 	"acmon/internal/domain/voltage"
 )
 
@@ -37,19 +36,26 @@ func (s *VoltageService) countOverrun() {
 	s.analyzer.CountOverrun()
 }
 
-// SupplyService は Pi の 5V 監視を受け持つ。ADC の値を受け取って監視に流し、窓ごとの結果を公開する。
-type SupplyService struct {
-	monitor *supply.Monitor
-	out     Publisher[supply.Snapshot]
+// ChannelMonitor は ADC の 1 チャンネルの値を 1 個ずつ受け取り、窓が埋まったらその結果と true を返す監視
+// （domain の supply.Monitor と vmid.Monitor）。
+type ChannelMonitor[S any] interface {
+	Add(counts int, ts time.Time) (S, bool)
 }
 
-// NewSupplyService は 5V 監視 monitor の結果を out に公開する SupplyService を返す。
-func NewSupplyService(monitor *supply.Monitor, out Publisher[supply.Snapshot]) *SupplyService {
-	return &SupplyService{monitor: monitor, out: out}
+// ChannelService は ADC の 1 チャンネルの監視（Pi の 5V・VMID）を受け持つ。ADC の値を受け取って監視に流し、
+// 窓ごとの結果を公開する。
+type ChannelService[S any] struct {
+	monitor ChannelMonitor[S]
+	out     Publisher[S]
+}
+
+// NewChannelService は監視 monitor の結果を out に公開する ChannelService を返す。
+func NewChannelService[S any](monitor ChannelMonitor[S], out Publisher[S]) *ChannelService[S] {
+	return &ChannelService[S]{monitor: monitor, out: out}
 }
 
 // add は ADC の値 1 個を監視に流し、窓が埋まったら結果を公開する。
-func (s *SupplyService) add(counts int, ts time.Time) {
+func (s *ChannelService[S]) add(counts int, ts time.Time) {
 	if snap, ok := s.monitor.Add(counts, ts); ok {
 		s.out.Publish(snap)
 	}

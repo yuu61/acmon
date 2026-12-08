@@ -71,7 +71,11 @@ func TestMonitor(t *testing.T) {
 		t.Errorf("LastSample = %v, want sample time %v", snap.LastSample, ts)
 	}
 
-	if m.n != 0 {
-		t.Errorf("window not restarted: n=%d", m.n)
+	// 次の窓は前の窓の値を持ち越さない
+	next := feed(m, volts(5.0), 1000, ts)
+	if len(next) != 1 {
+		t.Fatalf("next windows = %d, want 1", len(next))
 	}
+
+	testkit.Approx(t, "next mean volts", next[0].Volts, 5.0, 0.002)
 }

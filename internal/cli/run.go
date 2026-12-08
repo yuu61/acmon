@@ -17,6 +17,7 @@ import (
 	"acmon/internal/config"
 	"acmon/internal/domain/spectrum"
 	"acmon/internal/domain/supply"
+	"acmon/internal/domain/vmid"
 	"acmon/internal/domain/voltage"
 	"acmon/internal/infrastructure/alsa"
 	"acmon/internal/infrastructure/hrsleep"
@@ -61,11 +62,19 @@ func serve(ctx context.Context, cfg *config.Config) error {
 		spectra     memstore.Latest[spectrum.Snapshot]
 		zmptSpectra memstore.Latest[spectrum.Snapshot]
 		supplies    memstore.Latest[supply.Snapshot]
+		vmids       memstore.Latest[vmid.Snapshot]
 	)
 
 	srv := presentation.NewServer(
 		cfg.Listen,
-		presentation.NewCollector(&voltages, &spectra, &zmptSpectra, &supplies, thermal.CPU()),
+		presentation.NewCollector(&presentation.Sources{
+			Voltage:      &voltages,
+			Spectrum:     &spectra,
+			ZmptSpectrum: &zmptSpectra,
+			Supply:       &supplies,
+			VMID:         &vmids,
+			CPU:          thermal.CPU(),
+		}),
 	)
 
 	// 致命的なバックグラウンド失敗(HTTP/ADC)を伝える経路。
@@ -73,8 +82,8 @@ func serve(ctx context.Context, cfg *config.Config) error {
 
 	spiVoltage, i2sVoltage := newVoltageServices(cfg, &voltages)
 
-	if spiVoltage != nil || cfg.SupplyEnabled() {
-		if err := startADC(ctx, cfg, spiVoltage, &supplies, fatal); err != nil {
+	if cfg.ADCEnabled() {
+		if err := startADC(ctx, cfg, spiVoltage, adcMonitors{supply: &supplies, vmid: &vmids}, fatal); err != nil {
 			return err
 		}
 	}
@@ -101,7 +110,7 @@ func serve(ctx context.Context, cfg *config.Config) error {
 func warnUncalibrated(cfg *config.Config) {
 	if cfg.EnableZMPT && cfg.ZmptCal() <= 0 {
 		log.Printf(
-			"WARNING: %s が未設定です。voltage_rms は 0 になり、サグ/スウェル判定も無効です（README の校正手順を参照）",
+			"WARNING: %s が未設定です。voltage_rms は 0 になり、サグ/スウェル/停電の判定も無効です（README の校正手順を参照）",
 			cfg.ZmptCalFlag(),
 		)
 	}
@@ -127,16 +136,24 @@ func newVoltageService(
 	cfg *config.Config,
 	out application.Publisher[voltage.Snapshot],
 ) *application.VoltageService {
-	return application.NewVoltageService(voltage.NewAnalyzer(voltageSettings(cfg), time.Now), out)
+	s := voltageSettings(cfg)
+
+	return application.NewVoltageService(voltage.NewAnalyzer(&s, time.Now), out)
 }
 
-// startADC は MCP3208 を開き、ADC サンプラ（ZMPT 系統と 5V 監視）を別ゴルーチンで起動する。
-// vs が nil なら 5V 監視だけを行う。想定外の停止は fatal 経路へ送り、プロセスを終了させる。
+// adcMonitors は ADC の低速のチャンネル（5V・VMID）の監視の結果の公開先。
+type adcMonitors struct {
+	supply application.Publisher[supply.Snapshot]
+	vmid   application.Publisher[vmid.Snapshot]
+}
+
+// startADC は MCP3208 を開き、ADC サンプラ（ZMPT 系統と 5V・VMID の監視）を別ゴルーチンで起動する。
+// vs が nil なら監視だけを行う。想定外の停止は fatal 経路へ送り、プロセスを終了させる。
 func startADC(
 	ctx context.Context,
 	cfg *config.Config,
 	vs *application.VoltageService,
-	supplies application.Publisher[supply.Snapshot],
+	out adcMonitors,
 	fatal chan<- error,
 ) error {
 	dev, err := mcp3208.Open(cfg.SPIPort, cfg.SPIHz)
@@ -144,12 +161,17 @@ func startADC(
 		return fmt.Errorf("adc: %w", err)
 	}
 
-	var ss *application.SupplyService
+	var ss *application.ChannelService[supply.Snapshot]
 	if cfg.SupplyEnabled() {
-		ss = application.NewSupplyService(supply.NewMonitor(supplySettings(cfg)), supplies)
+		ss = application.NewChannelService(supply.NewMonitor(supplySettings(cfg)), out.supply)
 	}
 
-	a := application.NewADCSampler(dev, hrsleep.Sleeper{}, adcSettings(cfg), vs, ss)
+	var ms *application.ChannelService[vmid.Snapshot]
+	if cfg.VMIDEnabled() {
+		ms = application.NewChannelService(vmid.NewMonitor(vmidSettings(cfg)), out.vmid)
+	}
+
+	a := application.NewADCSampler(dev, hrsleep.Sleeper{}, adcSettings(cfg), vs, ss, ms)
 	go func() {
 		defer closeADC(dev)
 

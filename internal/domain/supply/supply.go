@@ -6,6 +6,7 @@ package supply
 import (
 	"time"
 
+	"acmon/internal/domain/dsp"
 	"acmon/internal/domain/threshold"
 )
 
@@ -30,9 +31,7 @@ type Snapshot struct {
 // 呼び出すのは ADC を読む 1 ゴルーチンだけ。
 type Monitor struct {
 	voltsPerCount float64
-	window        int
-	sum           float64 // 窓の電圧の合計
-	n             int     // 窓のサンプル数
+	mean          dsp.WindowMean
 	under         threshold.Detector
 }
 
@@ -40,7 +39,7 @@ type Monitor struct {
 func NewMonitor(s Settings) *Monitor {
 	return &Monitor{
 		voltsPerCount: s.VoltsPerCount,
-		window:        s.Window,
+		mean:          dsp.NewWindowMean(s.Window),
 		under:         threshold.Below(s.MinVolts, HysteresisVolts),
 	}
 }
@@ -52,20 +51,10 @@ func (m *Monitor) Add(counts int, ts time.Time) (Snapshot, bool) {
 
 	m.under.Update(v)
 
-	m.sum += v
-	m.n++
-
-	if m.n < m.window {
+	mean, ok := m.mean.Add(v)
+	if !ok {
 		return Snapshot{}, false
 	}
 
-	snap := Snapshot{
-		Volts:             m.sum / float64(m.n),
-		UndervoltageTotal: m.under.Total(),
-		LastSample:        ts,
-	}
-	m.sum = 0
-	m.n = 0
-
-	return snap, true
+	return Snapshot{Volts: mean, UndervoltageTotal: m.under.Total(), LastSample: ts}, true
 }

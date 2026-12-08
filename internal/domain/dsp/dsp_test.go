@@ -252,6 +252,39 @@ func TestRange(t *testing.T) {
 	if !(Range{}).HasSignal(0, 0.05) {
 		t.Error("unset range must report a signal")
 	}
+
+	// 振幅比: HAT の ZMPT 系統（SPI）は 100 V で ADC 入力 0.748 Vrms（約 1021 カウント RMS）なので約 0.705
+	testkit.Approx(t, "spi amplitude", spi.Amplitude(1021), 0.70521, 1e-5)
+	testkit.Approx(t, "pcm full-scale sine", pcm.Amplitude(1/math.Sqrt2), 1, 1e-12)
+
+	if got := (Range{}).Amplitude(0.5); got != 0 {
+		t.Errorf("unset range amplitude = %v, want 0", got)
+	}
+}
+
+// TestWindowMean は size 個ごとに平均を出して次の窓を始めること（前の窓を持ち越さない）と、size が 1 未満なら
+// 1 個ずつ出すことを検証する。
+func TestWindowMean(t *testing.T) {
+	t.Parallel()
+
+	w := NewWindowMean(3)
+
+	var got []float64
+
+	for _, v := range []float64{1, 2, 6, 10, 10, 13, 7} {
+		if m, ok := w.Add(v); ok {
+			got = append(got, m)
+		}
+	}
+
+	if len(got) != 2 || got[0] != 3 || got[1] != 11 {
+		t.Errorf("means = %v, want [3 11]", got)
+	}
+
+	one := NewWindowMean(0)
+	if m, ok := one.Add(4); !ok || m != 4 {
+		t.Errorf("size 0: %v %t, want 4 true", m, ok)
+	}
 }
 
 func TestHann(t *testing.T) {

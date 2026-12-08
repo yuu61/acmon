@@ -6,6 +6,7 @@ import (
 	"acmon/internal/domain/dsp"
 	"acmon/internal/domain/spectrum"
 	"acmon/internal/domain/supply"
+	"acmon/internal/domain/vmid"
 	"acmon/internal/domain/voltage"
 	"acmon/internal/infrastructure/alsa"
 	"acmon/internal/infrastructure/mcp3208"
@@ -35,9 +36,10 @@ func voltageSettings(cfg *config.Config) voltage.Settings {
 		Window:      cfg.ZmptWindow,
 		Calibration: cfg.ZmptCal(),
 		Thresholds: voltage.Thresholds{
-			Sag:        cfg.SagVolts,
-			Swell:      cfg.SwellVolts,
-			Hysteresis: cfg.EventHystV,
+			Sag:          cfg.SagVolts,
+			Swell:        cfg.SwellVolts,
+			Interruption: cfg.InterruptionVolts,
+			Hysteresis:   cfg.EventHystV,
 		},
 		Input:     input,
 		MinSignal: cfg.SignalMin,
@@ -50,6 +52,14 @@ func supplySettings(cfg *config.Config) supply.Settings {
 		VoltsPerCount: cfg.ADCVref / mcp3208.FullScale * cfg.SupplyDivider,
 		MinVolts:      cfg.SupplyMinVolts,
 		Window:        application.SupplySampleRate,
+	}
+}
+
+// vmidSettings は VMID の監視の設定を作る。1 カウントあたりの電圧は VREF / 4096、窓は約 1 秒。
+func vmidSettings(cfg *config.Config) vmid.Settings {
+	return vmid.Settings{
+		VoltsPerCount: cfg.ADCVref / mcp3208.FullScale,
+		Window:        application.VMIDSampleRate,
 	}
 }
 
@@ -73,6 +83,7 @@ func adcSettings(cfg *config.Config) application.ADCSettings {
 		VoltageChannel: cfg.ADCChannel,
 		VoltageRate:    cfg.ZmptRate,
 		SupplyChannel:  cfg.SupplyChannel,
+		VMIDChannel:    cfg.VMIDChannel,
 	}
 }
 

@@ -1,5 +1,5 @@
 // Package application は acmon のユースケースを受け持つ。入力元（ADC・サウンドカード）からサンプルを取り込み、
-// ドメインの解析器（voltage・spectrum・supply）に流し、窓ごとの結果を公開する。
+// ドメインの解析器（voltage・spectrum・supply・vmid）に流し、窓ごとの結果を公開する。
 // 入出力はこのパッケージが定めるポート（ADC・AudioSource・Publisher・Sleeper）越しに行い、実装は infrastructure が持つ。
 package application
 

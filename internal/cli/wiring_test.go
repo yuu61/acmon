@@ -26,12 +26,14 @@ func wiringConfig() *config.Config {
 		ZmptI2SCal:           186,
 		SagVolts:             95,
 		SwellVolts:           107,
+		InterruptionVolts:    9,
 		EventHystV:           1.5,
 		ADCChannel:           2,
 		ADCVref:              3.0,
 		SupplyChannel:        7,
 		SupplyDivider:        2,
 		SupplyMinVolts:       4.8,
+		VMIDChannel:          1,
 		AudioDevice:          audioDevice,
 		AudioFormat:          config.AudioFormatS32,
 		AudioRate:            48000,
@@ -45,12 +47,12 @@ func wiringConfig() *config.Config {
 }
 
 // TestVoltageSettings は入力元ごとのサンプルレート・校正係数・値域（SPI は 0〜4095 カウント、I2S は -1〜1）と、
-// サグ/スウェルのしきい値・信号ありの最小振幅の写像を検証する。
+// サグ/スウェル/停電のしきい値・信号ありの最小振幅の写像を検証する。
 func TestVoltageSettings(t *testing.T) {
 	t.Parallel()
 
 	cfg := wiringConfig()
-	thresholds := voltage.Thresholds{Sag: 95, Swell: 107, Hysteresis: 1.5}
+	thresholds := voltage.Thresholds{Sag: 95, Swell: 107, Interruption: 9, Hysteresis: 1.5}
 
 	spi := voltage.Settings{
 		SampleRate:  8000,
@@ -93,6 +95,19 @@ func TestSupplySettings(t *testing.T) {
 	}
 }
 
+// TestVMIDSettings は 1 カウントあたりの電圧（VREF / 4096）と窓（約 1 秒）の写像を検証する。
+func TestVMIDSettings(t *testing.T) {
+	t.Parallel()
+
+	got := vmidSettings(wiringConfig())
+
+	testkit.Approx(t, "volts per count", got.VoltsPerCount, 3.0/4096, 1e-12)
+
+	if got.Window != application.VMIDSampleRate {
+		t.Errorf("window = %d, want %d", got.Window, application.VMIDSampleRate)
+	}
+}
+
 // TestSamplerSettings はスペクトル解析・ADC・サウンドカード・arecord の設定の写像を検証する。
 func TestSamplerSettings(t *testing.T) {
 	t.Parallel()
@@ -112,7 +127,7 @@ func TestSamplerSettings(t *testing.T) {
 		t.Errorf("spectrum:\n got %+v\nwant %+v", got, wantSpectrum)
 	}
 
-	wantADC := application.ADCSettings{VoltageChannel: 2, VoltageRate: 8000, SupplyChannel: 7}
+	wantADC := application.ADCSettings{VoltageChannel: 2, VoltageRate: 8000, SupplyChannel: 7, VMIDChannel: 1}
 	if got := adcSettings(cfg); got != wantADC {
 		t.Errorf("adc: got %+v, want %+v", got, wantADC)
 	}

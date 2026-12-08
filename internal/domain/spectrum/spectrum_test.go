@@ -437,6 +437,8 @@ func TestSpectrumNoSignal(t *testing.T) {
 	if !snap.SignalPresent || snap.Harmonics == nil {
 		t.Errorf("recovered: present=%t harm=%v", snap.SignalPresent, snap.Harmonics)
 	}
+
+	testkit.Approx(t, "recovered amplitude", snap.Amplitude, 0.5, 1e-3)
 }
 
 // checkNoSignal は信号の無いブロックの結果が、THD・高調波・フリッカを持たず、過渡を数えず、ノイズ床は出すことを確かめる。
@@ -454,6 +456,11 @@ func checkNoSignal(t *testing.T, snap *Snapshot) {
 
 	if snap.NoiseFloorDBFS > -100 {
 		t.Errorf("noise floor = %v dBFS, want the residual noise (< -100)", snap.NoiseFloorDBFS)
+	}
+
+	// 振幅比は信号が無くても出す（-signal-min と比べる値）
+	if snap.Amplitude <= 0 || snap.Amplitude >= 0.05 {
+		t.Errorf("no signal: amplitude = %v, want the residual (0 < a < 0.05)", snap.Amplitude)
 	}
 }
 

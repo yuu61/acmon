@@ -28,29 +28,31 @@ func TestParseFlagsDefaults(t *testing.T) {
 	}
 
 	want := config.Config{
-		Listen:          ":9100",
-		SignalMin:       0.05,
-		EnableZMPT:      true,
-		ZmptSource:      config.ZmptSourceSPI,
-		SPIHz:           1_000_000,
-		ZmptRate:        8000,
-		ADCVref:         3.0,
-		ZmptWindow:      200 * time.Millisecond,
-		SagVolts:        95,
-		SwellVolts:      107,
-		EventHystV:      1,
-		EnableSoundcard: true,
-		AudioDevice:     "default",
-		AudioRate:       48000,
-		AudioFormat:     config.AudioFormatS32,
-		AudioChannels:   1,
-		FFTSize:         9600,
-		TransientK:      1.6,
-		PstWindow:       10 * time.Second,
-		PstGain:         50,
-		SupplyChannel:   config.SupplyDisabled,
-		SupplyDivider:   2,
-		SupplyMinVolts:  4.8,
+		Listen:            ":9100",
+		SignalMin:         0.05,
+		EnableZMPT:        true,
+		ZmptSource:        config.ZmptSourceSPI,
+		SPIHz:             1_000_000,
+		ZmptRate:          8000,
+		ADCVref:           3.0,
+		ZmptWindow:        200 * time.Millisecond,
+		SagVolts:          95,
+		SwellVolts:        107,
+		InterruptionVolts: 10,
+		EventHystV:        1,
+		EnableSoundcard:   true,
+		AudioDevice:       "default",
+		AudioRate:         48000,
+		AudioFormat:       config.AudioFormatS32,
+		AudioChannels:     1,
+		FFTSize:           9600,
+		TransientK:        1.6,
+		PstWindow:         10 * time.Second,
+		PstGain:           50,
+		SupplyChannel:     config.ChannelDisabled,
+		SupplyDivider:     2,
+		SupplyMinVolts:    4.8,
+		VMIDChannel:       config.ChannelDisabled,
 	}
 	if *got != want {
 		t.Errorf("defaults:\n got %+v\nwant %+v", *got, want)
@@ -64,9 +66,10 @@ func TestParseFlagsAll(t *testing.T) {
 	args := strings.Fields(
 		`acmon -listen :1 -signal-min 0.5 -enable-zmpt=false -zmpt-source i2s -spi-port /dev/spidev0.1
 		-spi-hz 2 -adc-channel 3 -zmpt-rate 4 -adc-vref 5 -zmpt-window-ms 6 -zmpt-cal 7 -zmpt-i2s-cal 8
-		-sag-volts 9 -swell-volts 10 -event-hyst 11 -enable-soundcard=false -audio-device hw:1 -audio-rate 12
-		-audio-format S16_LE -audio-channels 2 -fft-size 13 -transient-k 14 -pst-window-ms 15 -pst-gain 16
-		-zmpt-spectrum -supply-channel 7 -supply-divider 17 -supply-min-volts 18`,
+		-sag-volts 9 -swell-volts 10 -interruption-volts 19 -event-hyst 11 -enable-soundcard=false
+		-audio-device hw:1 -audio-rate 12 -audio-format S16_LE -audio-channels 2 -fft-size 13 -transient-k 14
+		-pst-window-ms 15 -pst-gain 16 -zmpt-spectrum -supply-channel 7 -supply-divider 17 -supply-min-volts 18
+		-vmid-channel 1`,
 	)
 
 	got, err := parseFlags(args, io.Discard)
@@ -88,6 +91,7 @@ func TestParseFlagsAll(t *testing.T) {
 		ZmptI2SCal:           8,
 		SagVolts:             9,
 		SwellVolts:           10,
+		InterruptionVolts:    19,
 		EventHystV:           11,
 		AudioDevice:          audioDevice,
 		AudioRate:            12,
@@ -101,6 +105,7 @@ func TestParseFlagsAll(t *testing.T) {
 		SupplyChannel:        7,
 		SupplyDivider:        17,
 		SupplyMinVolts:       18,
+		VMIDChannel:          1,
 	}
 	if *got != want {
 		t.Errorf("all flags:\n got %+v\nwant %+v", *got, want)

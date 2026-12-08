@@ -13,11 +13,13 @@ var (
 )
 
 // fakeADC はチャンネルごとの固定値を返す ADC。読まれた回数をチャンネルごとに数え、
-// fails[ch] が正のチャンネルはその回数だけ失敗する。
+// fails[ch] が正のチャンネルはその回数だけ失敗する。settle[ch] が 0 でないチャンネルは、奇数回目の読みで
+// value[ch] の代わりに settle[ch] を返す（チャンネルを切り替えた直後の、前のチャンネルに引っ張られた読みの代わり）。
 type fakeADC struct {
-	value [8]int
-	reads [8]int
-	fails [8]int
+	value  [8]int
+	settle [8]int
+	reads  [8]int
+	fails  [8]int
 }
 
 func (f *fakeADC) Read(ch int) (int, error) {
@@ -27,6 +29,10 @@ func (f *fakeADC) Read(ch int) (int, error) {
 		f.fails[ch]--
 
 		return 0, errFakeADC
+	}
+
+	if f.settle[ch] != 0 && f.reads[ch]%2 == 1 {
+		return f.settle[ch], nil
 	}
 
 	return f.value[ch], nil

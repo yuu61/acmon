@@ -43,7 +43,7 @@ func newSoundcardFixture(src AudioSource, rate, n int, window time.Duration, cal
 	}
 	ss := NewSpectrumService(spectrum.NewAnalyzer(settings, time.Now), sout)
 	zs := NewSpectrumService(spectrum.NewAnalyzer(settings, time.Now), zout)
-	vs := NewVoltageService(voltage.NewAnalyzer(voltage.Settings{
+	vs := NewVoltageService(voltage.NewAnalyzer(&voltage.Settings{
 		SampleRate:  float64(rate),
 		Window:      window,
 		Calibration: cal,

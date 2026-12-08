@@ -28,7 +28,8 @@ type Snapshot struct {
 	THD            float64
 	NoiseFloorDBFS float64
 	FlickerPst     float64
-	SignalPresent  bool // ブロックの振幅が Settings.MinSignal 以上
+	SignalPresent  bool    // ブロックの振幅が Settings.MinSignal 以上
+	Amplitude      float64 // ブロックの振幅（RMS × √2）のフルスケール振幅に対する比（SignalPresent の判定に使う値）
 	TransientTotal uint64
 	ClippedTotal   uint64 // 値域の端（振り切れ）に入ったサンプルの累計
 	SampleRate     float64
@@ -91,6 +92,7 @@ func (a *Analyzer) Analyze(block []float64) Snapshot {
 	snap := Snapshot{
 		NoiseFloorDBFS: noiseFloorDBFS(amp, buildHarmonicMask(amp, fundBin, f0, binHz), binHz),
 		SignalPresent:  a.input.HasSignal(rms, a.minSignal),
+		Amplitude:      a.input.Amplitude(rms),
 		SampleRate:     a.rate,
 		Overruns:       a.overruns,
 		LastSample:     a.now(),

@@ -46,9 +46,20 @@ func (r Range) CountNearLimit(x []float64) uint64 {
 	return n
 }
 
-// HasSignal は RMS が rms の正弦波とみなした振幅（rms × √2）が、フルスケール振幅の minFrac 倍以上なら true を返す。
+// Amplitude は RMS が rms の正弦波とみなした振幅（rms × √2）を、フルスケール振幅に対する比で返す
+// （フルスケールの正弦波で 1）。HasSignal はこの値を minFrac と比べる。値域が未設定（Max <= Min）なら 0。
+func (r Range) Amplitude(rms float64) float64 {
+	fs := r.FullScale()
+	if fs <= 0 {
+		return 0
+	}
+
+	return rms * math.Sqrt2 / fs
+}
+
+// HasSignal は振幅（Amplitude）がフルスケール振幅の minFrac 倍以上なら true を返す。
 // 停電などで信号が無いとき、周波数や THD のように信号があって初めて意味を持つ値を出さないために使う。
 // 値域が未設定（Max <= Min）なら常に true。
 func (r Range) HasSignal(rms, minFrac float64) bool {
-	return rms*math.Sqrt2 >= minFrac*r.FullScale()
+	return r.FullScale() <= 0 || r.Amplitude(rms) >= minFrac
 }

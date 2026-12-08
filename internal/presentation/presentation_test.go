@@ -14,6 +14,7 @@ import (
 
 	"acmon/internal/domain/spectrum"
 	"acmon/internal/domain/supply"
+	"acmon/internal/domain/vmid"
 	"acmon/internal/domain/voltage"
 	"acmon/internal/testkit"
 )
@@ -40,31 +41,62 @@ var t0 = time.Unix(1_700_000_000, 0)
 const (
 	signalHelp = "1 if the input carries a signal above -signal-min (0 e.g. during an outage: " +
 		"frequency, crest factor, THD, harmonics and flicker are then omitted)"
-	clippedHelp = "Samples within 2% of full scale from the input range limits (clipping or about to clip)"
+	clippedHelp   = "Samples within 2% of full scale from the input range limits (clipping or about to clip)"
+	amplitudeHelp = "Input amplitude (RMS x sqrt(2)) as a fraction of the input full-scale amplitude " +
+		"(1 = a full-scale sine); the value compared with -signal-min, reported also without a signal"
+	interruptHelp    = "Interruptions: 1-cycle RMS below -interruption-volts (each is also counted as a sag)"
+	interruptSecHelp = "Total duration of interruptions [s], judged on the 1-cycle RMS " +
+		"(about one cycle shorter than the outage)"
+	sampleRateHelp = "Sample rate [Hz]: measured for the ZMPT input on SPI, nominal (-audio-rate) for inputs read " +
+		"with arecord"
+	lastSampleHelp = "Unix time of last completed analysis window"
+	supplyHelp     = "Pi 5V supply voltage, mean of the last ~1s (HAT: LDO input after the ferrite bead) [V]"
+	supplyLowHelp  = "Times the 5V supply fell below -supply-min-volts"
+	vmidHelp       = "ZMPT front-end bias VMID, mean of the last ~1s (HAT: MCP3208 CH1 via a buffer; " +
+		"measured against VREF, so VREF errors do not show) [V]"
 )
+
+// sources は各系統の解析結果（nil なら未公開）と温度計から Sources を作る。
+func sources(
+	v *voltage.Snapshot,
+	s, zs *spectrum.Snapshot,
+	sup *supply.Snapshot,
+	m *vmid.Snapshot,
+	cpu Thermometer,
+) *Sources {
+	return &Sources{
+		Voltage:      fixed[voltage.Snapshot]{v},
+		Spectrum:     fixed[spectrum.Snapshot]{s},
+		ZmptSpectrum: fixed[spectrum.Snapshot]{zs},
+		Supply:       fixed[supply.Snapshot]{sup},
+		VMID:         fixed[vmid.Snapshot]{m},
+		CPU:          cpu,
+	}
+}
 
 // newFullCollector は全系統（ZMPT 系統のスペクトルを含む）に信号のある解析結果がある Collector を返す。
 func newFullCollector(cpu Thermometer) *Collector {
-	return NewCollector(
-		fixed[voltage.Snapshot]{&voltage.Snapshot{
+	return NewCollector(sources(
+		&voltage.Snapshot{
 			VoltageRMS: 101, CrestFactor: 1.41, FrequencyHz: 60.01, FreqDeviation: 0.01, SignalPresent: true,
-			SagTotal: 2, SwellTotal: 3, ClippedTotal: 8, SampleRate: 8000, Overruns: 4, LastSample: t0,
-		}},
-		fixed[spectrum.Snapshot]{&spectrum.Snapshot{
-			Harmonics: map[int]float64{3: 0.05, 5: 0.1}, THD: 0.11, NoiseFloorDBFS: -90, FlickerPst: 0.3,
-			SignalPresent: true, TransientTotal: 5, ClippedTotal: 9, SampleRate: 48000, Overruns: 6,
-			LastSample: t0.Add(time.Second),
-		}},
-		fixed[spectrum.Snapshot]{&spectrum.Snapshot{
-			Harmonics: map[int]float64{3: 0.015}, THD: 0.02, NoiseFloorDBFS: -100, FlickerPst: 0.1,
-			SignalPresent: true, TransientTotal: 1, ClippedTotal: 10, SampleRate: 48000, Overruns: 6,
-			LastSample: t0.Add(time.Second),
-		}},
-		fixed[supply.Snapshot]{
-			&supply.Snapshot{Volts: 5.05, UndervoltageTotal: 7, LastSample: t0.Add(2 * time.Second)},
+			Amplitude: 0.71, SagTotal: 2, SwellTotal: 3, InterruptionTotal: 1, InterruptionSeconds: 2.5,
+			ClippedTotal: 8, SampleRate: 8000, Overruns: 4, LastSample: t0,
 		},
+		&spectrum.Snapshot{
+			Harmonics: map[int]float64{3: 0.05, 5: 0.1}, THD: 0.11, NoiseFloorDBFS: -90, FlickerPst: 0.3,
+			SignalPresent: true, Amplitude: 0.55, TransientTotal: 5, ClippedTotal: 9, SampleRate: 48000,
+			Overruns: 6, LastSample: t0.Add(time.Second),
+		},
+		// 振幅比・信号の有無などは電圧解析と同じ名前・ラベルになるので出さない（値を変えて見分ける）
+		&spectrum.Snapshot{
+			Harmonics: map[int]float64{3: 0.015}, THD: 0.02, NoiseFloorDBFS: -100, FlickerPst: 0.1,
+			SignalPresent: true, Amplitude: 0.99, TransientTotal: 1, ClippedTotal: 10, SampleRate: 48000,
+			Overruns: 6, LastSample: t0.Add(time.Second),
+		},
+		&supply.Snapshot{Volts: 5.05, UndervoltageTotal: 7, LastSample: t0.Add(2 * time.Second)},
+		&vmid.Snapshot{Volts: 1.502, LastSample: t0.Add(3 * time.Second)},
 		cpu,
-	)
+	))
 }
 
 // gatherLines は Collector を PedanticRegistry で集め（Describe と Collect の食い違いも検査される）、
@@ -121,26 +153,29 @@ func TestCollectContract(t *testing.T) {
 		"acmon_harmonic_ratio|GAUGE|Per-order voltage harmonic ratio|{order=3,source=soundcard}|0.05",
 		"acmon_harmonic_ratio|GAUGE|Per-order voltage harmonic ratio|{order=3,source=zmpt}|0.015",
 		"acmon_harmonic_ratio|GAUGE|Per-order voltage harmonic ratio|{order=5,source=soundcard}|0.1",
-		"acmon_last_sample_timestamp_seconds|GAUGE|Unix time of last completed analysis window|" +
-			"{source=soundcard}|1.700000001e+09",
-		"acmon_last_sample_timestamp_seconds|GAUGE|Unix time of last completed analysis window|" +
-			"{source=supply}|1.700000002e+09",
-		"acmon_last_sample_timestamp_seconds|GAUGE|Unix time of last completed analysis window|{source=zmpt}|1.7e+09",
+		"acmon_input_amplitude_ratio|GAUGE|" + amplitudeHelp + "|{source=soundcard}|0.55",
+		"acmon_input_amplitude_ratio|GAUGE|" + amplitudeHelp + "|{source=zmpt}|0.71",
+		"acmon_interruption_events_total|COUNTER|" + interruptHelp + "|{source=zmpt}|1",
+		"acmon_interruption_seconds_total|COUNTER|" + interruptSecHelp + "|{source=zmpt}|2.5",
+		"acmon_last_sample_timestamp_seconds|GAUGE|" + lastSampleHelp + "|{source=soundcard}|1.700000001e+09",
+		"acmon_last_sample_timestamp_seconds|GAUGE|" + lastSampleHelp + "|{source=supply}|1.700000002e+09",
+		"acmon_last_sample_timestamp_seconds|GAUGE|" + lastSampleHelp + "|{source=vmid}|1.700000003e+09",
+		"acmon_last_sample_timestamp_seconds|GAUGE|" + lastSampleHelp + "|{source=zmpt}|1.7e+09",
 		"acmon_noise_floor_dbfs|GAUGE|Spectral noise floor [dBFS]|{source=soundcard}|-90",
 		"acmon_noise_floor_dbfs|GAUGE|Spectral noise floor [dBFS]|{source=zmpt}|-100",
 		"acmon_sag_events_total|COUNTER|Sag events detected|{source=zmpt}|2",
-		"acmon_sample_rate_hertz|GAUGE|Achieved sample rate [Hz]|{source=soundcard}|48000",
-		"acmon_sample_rate_hertz|GAUGE|Achieved sample rate [Hz]|{source=zmpt}|8000",
+		"acmon_sample_rate_hertz|GAUGE|" + sampleRateHelp + "|{source=soundcard}|48000",
+		"acmon_sample_rate_hertz|GAUGE|" + sampleRateHelp + "|{source=zmpt}|8000",
 		"acmon_signal_present|GAUGE|" + signalHelp + "|{source=soundcard}|1",
 		"acmon_signal_present|GAUGE|" + signalHelp + "|{source=zmpt}|1",
-		"acmon_supply_undervoltage_events_total|COUNTER|Times the 5V supply fell below -supply-min-volts|{}|7",
-		"acmon_supply_voltage_volts|GAUGE|" +
-			"Pi 5V supply voltage, mean of the last ~1s (HAT: LDO input after the ferrite bead) [V]|{}|5.05",
+		"acmon_supply_undervoltage_events_total|COUNTER|" + supplyLowHelp + "|{}|7",
+		"acmon_supply_voltage_volts|GAUGE|" + supplyHelp + "|{}|5.05",
 		"acmon_swell_events_total|COUNTER|Swell events detected|{source=zmpt}|3",
 		"acmon_thd_ratio|GAUGE|Total harmonic distortion of voltage (ratio)|{source=soundcard}|0.11",
 		"acmon_thd_ratio|GAUGE|Total harmonic distortion of voltage (ratio)|{source=zmpt}|0.02",
 		"acmon_transient_events_total|COUNTER|Transient/notch events detected|{source=soundcard}|5",
 		"acmon_transient_events_total|COUNTER|Transient/notch events detected|{source=zmpt}|1",
+		"acmon_vmid_volts|GAUGE|" + vmidHelp + "|{}|1.502",
 		"acmon_voltage_rms_volts|GAUGE|Line voltage RMS [V]|{source=zmpt}|101",
 	}
 
@@ -151,21 +186,24 @@ func TestCollectContract(t *testing.T) {
 }
 
 // TestCollectNoSignal は信号が無い（停電など）ときに、信号があって初めて意味を持つ値（周波数・偏差・クレスト
-// ファクタ・THD・高調波・フリッカ）を出さず、電圧・カウンタ・時刻と signal_present=0 は出し続けることを検証する。
+// ファクタ・THD・高調波・フリッカ）を出さず、電圧・振幅比・カウンタ・時刻と signal_present=0 は出し続けることを
+// 検証する。
 func TestCollectNoSignal(t *testing.T) {
 	t.Parallel()
 
-	c := NewCollector(
-		fixed[voltage.Snapshot]{&voltage.Snapshot{
-			VoltageRMS: 0.2, SagTotal: 1, SampleRate: 8000, LastSample: t0,
-		}},
-		fixed[spectrum.Snapshot]{&spectrum.Snapshot{
-			NoiseFloorDBFS: -140, TransientTotal: 5, SampleRate: 48000, LastSample: t0,
-		}},
-		fixed[spectrum.Snapshot]{&spectrum.Snapshot{NoiseFloorDBFS: -150}},
-		fixed[supply.Snapshot]{},
+	c := NewCollector(sources(
+		&voltage.Snapshot{
+			VoltageRMS: 0.2, Amplitude: 0.002, SagTotal: 1, InterruptionTotal: 1, InterruptionSeconds: 3.25,
+			SampleRate: 8000, LastSample: t0,
+		},
+		&spectrum.Snapshot{
+			NoiseFloorDBFS: -140, Amplitude: 0.0001, TransientTotal: 5, SampleRate: 48000, LastSample: t0,
+		},
+		&spectrum.Snapshot{NoiseFloorDBFS: -150},
+		nil,
+		nil,
 		thermo{},
-	)
+	))
 
 	got := gatherLines(t, c)
 
@@ -182,6 +220,10 @@ func TestCollectNoSignal(t *testing.T) {
 		"acmon_buffer_overruns_total{source=zmpt}|0",
 		"acmon_clipped_samples_total{source=soundcard}|0",
 		"acmon_clipped_samples_total{source=zmpt}|0",
+		"acmon_input_amplitude_ratio{source=soundcard}|0.0001",
+		"acmon_input_amplitude_ratio{source=zmpt}|0.002",
+		"acmon_interruption_events_total{source=zmpt}|1",
+		"acmon_interruption_seconds_total{source=zmpt}|3.25",
 		"acmon_last_sample_timestamp_seconds{source=soundcard}|1.7e+09",
 		"acmon_last_sample_timestamp_seconds{source=zmpt}|1.7e+09",
 		"acmon_noise_floor_dbfs{source=soundcard}|-140",
@@ -201,27 +243,30 @@ func TestCollectNoSignal(t *testing.T) {
 	}
 }
 
-// TestCollectSupplyOnly は 5V 監視だけに解析結果があるとき、ほかの系統のメトリクスを出さないことを検証する。
-func TestCollectSupplyOnly(t *testing.T) {
+// TestCollectMonitorsOnly は 5V と VMID の監視だけに解析結果があるとき、ほかの系統のメトリクスを出さないことを
+// 検証する（-zmpt-source i2s で -enable-soundcard の取り込みがまだ始まっていないときなど）。
+func TestCollectMonitorsOnly(t *testing.T) {
 	t.Parallel()
 
-	c := NewCollector(
-		fixed[voltage.Snapshot]{},
-		fixed[spectrum.Snapshot]{},
-		fixed[spectrum.Snapshot]{},
-		fixed[supply.Snapshot]{&supply.Snapshot{Volts: 5.05, UndervoltageTotal: 3, LastSample: t0}},
+	c := NewCollector(sources(
+		nil,
+		nil,
+		nil,
+		&supply.Snapshot{Volts: 5.05, UndervoltageTotal: 3, LastSample: t0},
+		&vmid.Snapshot{Volts: 1.499, LastSample: t0.Add(time.Second)},
 		thermo{},
-	)
+	))
 
 	want := []string{
-		"acmon_last_sample_timestamp_seconds|GAUGE|Unix time of last completed analysis window|{source=supply}|1.7e+09",
-		"acmon_supply_undervoltage_events_total|COUNTER|Times the 5V supply fell below -supply-min-volts|{}|3",
-		"acmon_supply_voltage_volts|GAUGE|" +
-			"Pi 5V supply voltage, mean of the last ~1s (HAT: LDO input after the ferrite bead) [V]|{}|5.05",
+		"acmon_last_sample_timestamp_seconds|GAUGE|" + lastSampleHelp + "|{source=supply}|1.7e+09",
+		"acmon_last_sample_timestamp_seconds|GAUGE|" + lastSampleHelp + "|{source=vmid}|1.700000001e+09",
+		"acmon_supply_undervoltage_events_total|COUNTER|" + supplyLowHelp + "|{}|3",
+		"acmon_supply_voltage_volts|GAUGE|" + supplyHelp + "|{}|5.05",
+		"acmon_vmid_volts|GAUGE|" + vmidHelp + "|{}|1.499",
 	}
 
 	if got := gatherLines(t, c); !slices.Equal(got, want) {
-		t.Errorf("metrics differ\n got: %v\nwant: %v", got, want)
+		t.Errorf("metrics differ\n got: %s\nwant: %s", strings.Join(got, "\n      "), strings.Join(want, "\n      "))
 	}
 }
 

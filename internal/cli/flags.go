@@ -17,8 +17,11 @@ var ErrUsage = errors.New("usage error")
 const (
 	defaultSupplyMinVolts = 4.8  // -supply-min-volts[V]
 	defaultFFTSize        = 9600 // -fft-size（48 kHz で 0.2 秒、bin 5 Hz。IEC 61000-4-7 の窓と同じ長さ）
+	// defaultInterruptionVolts は -interruption-volts[V]。IEC 61000-4-30 で中断のしきい値によく使う公称電圧の 10%
+	// （AC100V で 10 V）。停電中に残る誘導などの大きさは実機で確かめる。
+	defaultInterruptionVolts = 10.0
 	// defaultSignalMin は -signal-min（フルスケール振幅に対する比）。HAT では 100 V のときの振幅が ZMPT 系統で
-	// 約 0.7、9VAC 系統で約 0.54 なので、系統で約 7〜9 V にあたる。停電時に残る誘導などの大きさは実機で確かめる。
+	// 約 0.7、9VAC 系統で約 0.56 なので、系統で約 7〜9 V にあたる。停電時に残る誘導などの大きさは実機で確かめる。
 	defaultSignalMin = 0.05
 )
 
@@ -70,7 +73,7 @@ func zmptFlags(fs *flag.FlagSet, c *config.Config) *int {
 	fs.IntVar(&c.SPIHz, "spi-hz", 1_000_000, "SPI clock [Hz]")
 	fs.IntVar(&c.ADCChannel, "adc-channel", 0, "MCP3208 channel 0..7 of the ZMPT signal")
 	fs.IntVar(&c.ZmptRate, "zmpt-rate", 8000, "ZMPT target sample rate with -zmpt-source spi [SPS]")
-	fs.Float64Var(&c.ADCVref, "adc-vref", 3.0, "MCP3208 VREF [V] (used by the supply monitor)")
+	fs.Float64Var(&c.ADCVref, "adc-vref", 3.0, "MCP3208 VREF [V] (converts the 5V and VMID monitors to volts)")
 
 	windowMs := fs.Int("zmpt-window-ms", 200, "ZMPT analysis window [ms]")
 
@@ -88,7 +91,13 @@ func zmptFlags(fs *flag.FlagSet, c *config.Config) *int {
 	)
 	fs.Float64Var(&c.SagVolts, "sag-volts", 95.0, "sag threshold [V]")
 	fs.Float64Var(&c.SwellVolts, "swell-volts", 107.0, "swell threshold [V]")
-	fs.Float64Var(&c.EventHystV, "event-hyst", 1.0, "sag/swell recovery hysteresis [V]")
+	fs.Float64Var(
+		&c.InterruptionVolts,
+		"interruption-volts",
+		defaultInterruptionVolts,
+		"interruption (outage) threshold [V], below -sag-volts; an interruption is also counted as a sag",
+	)
+	fs.Float64Var(&c.EventHystV, "event-hyst", 1.0, "sag/swell/interruption recovery hysteresis [V]")
 
 	return windowMs
 }
@@ -126,12 +135,12 @@ func soundcardFlags(fs *flag.FlagSet, c *config.Config) *int {
 	return pstMs
 }
 
-// supplyFlags は Pi の 5V 監視（MCP3208 の 1 チャンネル）のフラグを登録する。
+// supplyFlags は Pi の 5V 監視と VMID の監視（それぞれ MCP3208 の 1 チャンネル）のフラグを登録する。
 func supplyFlags(fs *flag.FlagSet, c *config.Config) {
 	fs.IntVar(
 		&c.SupplyChannel,
 		"supply-channel",
-		config.SupplyDisabled,
+		config.ChannelDisabled,
 		"MCP3208 channel of the Pi 5V monitor (HAT: 7, -1 = disabled)",
 	)
 	fs.Float64Var(&c.SupplyDivider, "supply-divider", 2.0, "5V monitor divider ratio (supply volts / ADC volts)")
@@ -140,5 +149,11 @@ func supplyFlags(fs *flag.FlagSet, c *config.Config) {
 		"supply-min-volts",
 		defaultSupplyMinVolts,
 		"5V monitor undervoltage threshold [V]",
+	)
+	fs.IntVar(
+		&c.VMIDChannel,
+		"vmid-channel",
+		config.ChannelDisabled,
+		"MCP3208 channel of the ZMPT front-end bias VMID monitor (HAT: 1, -1 = disabled)",
 	)
 }

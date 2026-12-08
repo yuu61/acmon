@@ -20,11 +20,11 @@ const (
 	AudioFormatS32 = "S32_LE" // 32bit リトルエンディアン PCM（24bit を上位詰め）
 )
 
-// HAT の配線から決まるサウンドカードのチャンネル（0 始まり）と、-supply-channel の「監視なし」。
+// HAT の配線から決まるサウンドカードのチャンネル（0 始まり）と、-supply-channel・-vmid-channel の「監視なし」。
 const (
 	SpectrumChannel = 0  // スペクトル解析に使うチャンネル（L）
 	I2SZmptChannel  = 1  // ZMPT を I2S で取るときのチャンネル（R）
-	SupplyDisabled  = -1 // 5V 監視なし
+	ChannelDisabled = -1 // 5V・VMID の監視なし
 )
 
 // 設定値の範囲。
@@ -34,7 +34,7 @@ const (
 	// fftBinStepHz は FFT の bin 幅が割り切らなければならない周波数[Hz]。50 Hz と 60 Hz の最大公約数で、
 	// bin 幅がこれを割り切れば、どちらの系統でも基本波と各次高調波が bin の中心に載る。
 	fftBinStepHz = 10
-	// minZmptWindow は ZMPT 系統の解析窓の下限。周波数（サグ・スウェルの 1 周期 RMS の周期にも使う）を
+	// minZmptWindow は ZMPT 系統の解析窓の下限。周波数（サグ・スウェル・停電の 1 周期 RMS の周期にも使う）を
 	// ゼロクロスの間隔から測るのに、50 Hz で 2.5 周期（ヒステリシスで最初の立ち上がりを待つ半周期を含む）要る。
 	minZmptWindow = 50 * time.Millisecond
 )
@@ -60,6 +60,7 @@ type Config struct {
 	ZmptI2SCal           float64       // -zmpt-i2s-cal: I2S の校正係数
 	SagVolts             float64       // -sag-volts
 	SwellVolts           float64       // -swell-volts
+	InterruptionVolts    float64       // -interruption-volts
 	EventHystV           float64       // -event-hyst
 
 	// サウンドカード（ALSA）系統。
@@ -74,10 +75,11 @@ type Config struct {
 	PstGain         float64       // -pst-gain
 	ZmptSpectrum    bool          // -zmpt-spectrum: ZMPT 系統（R ch）もスペクトル解析する
 
-	// Pi の 5V 監視（MCP3208 の 1 チャンネル）。
-	SupplyChannel  int     // -supply-channel: SupplyDisabled なら監視なし
+	// Pi の 5V 監視と VMID の監視（それぞれ MCP3208 の 1 チャンネル）。
+	SupplyChannel  int     // -supply-channel: ChannelDisabled なら監視なし
 	SupplyDivider  float64 // -supply-divider
 	SupplyMinVolts float64 // -supply-min-volts
+	VMIDChannel    int     // -vmid-channel: ChannelDisabled なら監視なし
 }
 
 // Validate はフラグの組み合わせを検査する。起動時にフラグを解釈した直後に呼ぶ。
@@ -94,6 +96,10 @@ func (c *Config) Validate() error {
 		return err
 	}
 
+	if err := c.validateInterruption(); err != nil {
+		return err
+	}
+
 	if err := c.validateFFT(); err != nil {
 		return err
 	}
@@ -102,7 +108,7 @@ func (c *Config) Validate() error {
 		return err
 	}
 
-	return c.validateSupply()
+	return c.validateADCChannels()
 }
 
 // ZmptOnSPI は ZMPT 系統を MCP3208（SPI）で読むとき true。
@@ -117,7 +123,17 @@ func (c *Config) ZmptOnI2S() bool {
 
 // SupplyEnabled は Pi の 5V 監視を行うとき true。
 func (c *Config) SupplyEnabled() bool {
-	return c.SupplyChannel != SupplyDisabled
+	return c.SupplyChannel != ChannelDisabled
+}
+
+// VMIDEnabled は VMID の監視を行うとき true。
+func (c *Config) VMIDEnabled() bool {
+	return c.VMIDChannel != ChannelDisabled
+}
+
+// ADCEnabled は MCP3208 を読むとき（ZMPT 系統を SPI で読むか、5V・VMID のどちらかを監視するとき）true。
+func (c *Config) ADCEnabled() bool {
+	return c.ZmptOnSPI() || c.SupplyEnabled() || c.VMIDEnabled()
 }
 
 // ZmptCal は選択中の入力元の校正係数（RMS 1 単位あたりの系統電圧 [V]）を返す。0 以下は未校正。
@@ -161,6 +177,21 @@ func (c *Config) validateZmptSampling() error {
 	if c.ZmptWindow < minZmptWindow {
 		return fmt.Errorf("%w: -zmpt-window-ms は %d 以上（%d）", errConfig,
 			minZmptWindow.Milliseconds(), c.ZmptWindow.Milliseconds())
+	}
+
+	return nil
+}
+
+// validateInterruption は停電のしきい値を検査する（ZMPT 系統が有効なときだけ）。停電はサグのうち特に低いものとして
+// 数えるので、サグのしきい値より下にする（サグ以上にすると、サグがすべて停電に数えられる）。
+func (c *Config) validateInterruption() error {
+	if !c.EnableZMPT {
+		return nil
+	}
+
+	if c.InterruptionVolts < 0 || c.InterruptionVolts >= c.SagVolts {
+		return fmt.Errorf("%w: -interruption-volts は 0 以上で -sag-volts 未満（%g, %g）",
+			errConfig, c.InterruptionVolts, c.SagVolts)
 	}
 
 	return nil
@@ -218,22 +249,49 @@ func (c *Config) validateZmpt() error {
 	return nil
 }
 
-func (c *Config) validateSupply() error {
-	if c.SupplyChannel == SupplyDisabled {
+// validateADCChannels は 5V・VMID の監視のチャンネルと換算の値を検査する。チャンネルは MCP3208 の 0〜7 で、
+// ZMPT 系統を SPI で読むときのチャンネルとも互いにも重ならないこと。
+func (c *Config) validateADCChannels() error {
+	used := map[int]string{}
+	if c.ZmptOnSPI() {
+		used[c.ADCChannel] = "-adc-channel"
+	}
+
+	if err := claimChannel(used, "-supply-channel", c.SupplyChannel); err != nil {
+		return err
+	}
+
+	if err := claimChannel(used, "-vmid-channel", c.VMIDChannel); err != nil {
+		return err
+	}
+
+	if c.SupplyEnabled() && c.SupplyDivider <= 0 {
+		return fmt.Errorf("%w: -supply-divider は正の値", errConfig)
+	}
+
+	if (c.SupplyEnabled() || c.VMIDEnabled()) && c.ADCVref <= 0 {
+		return fmt.Errorf("%w: -adc-vref は正の値", errConfig)
+	}
+
+	return nil
+}
+
+// claimChannel はフラグ flag の MCP3208 のチャンネル ch（ChannelDisabled なら使わない）が 0〜7 で、ほかのフラグが
+// 使うチャンネル（used）と重ならないことを確かめ、used に加える。
+func claimChannel(used map[int]string, flag string, ch int) error {
+	if ch == ChannelDisabled {
 		return nil
 	}
 
-	if c.SupplyChannel < 0 || c.SupplyChannel >= adcChannels {
-		return fmt.Errorf("%w: -supply-channel は -1 か 0..7（%d）", errConfig, c.SupplyChannel)
+	if ch < 0 || ch >= adcChannels {
+		return fmt.Errorf("%w: %s は -1 か 0..7（%d）", errConfig, flag, ch)
 	}
 
-	if c.ZmptOnSPI() && c.SupplyChannel == c.ADCChannel {
-		return fmt.Errorf("%w: -supply-channel が -adc-channel と同じ（%d）", errConfig, c.SupplyChannel)
+	if other, ok := used[ch]; ok {
+		return fmt.Errorf("%w: %s が %s と同じ（%d）", errConfig, flag, other, ch)
 	}
 
-	if c.SupplyDivider <= 0 || c.ADCVref <= 0 {
-		return fmt.Errorf("%w: -supply-divider と -adc-vref は正の値", errConfig)
-	}
+	used[ch] = flag
 
 	return nil
 }
