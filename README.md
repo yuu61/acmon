@@ -6,7 +6,7 @@ HTTP agent と Prometheus preprocessing で同じエンドポイントを読む�
 
 ![Pi・測定 HAT・電源基板を重ねた完成予想](hardware/fab/acmon-asm-3d.png)
 
-- **測定**: 系統電圧を 2 系統で取り込む。ZMPT101B → MCP3208 で電圧 RMS・周波数・サグ/スウェルを、
+- **測定**: 系統電圧を 2 系統で取り込む。ZMPT101B → MCP3208 で電圧 RMS・周波数・サグ/スウェル・停電を、
   9 V の絶縁トランス → 音声 ADC PCM1808 で THD・高調波・フリッカ・過渡を出す。
 - **ハードウェア**: Raspberry Pi 4 Model B（2GB）に測定 HAT と電源基板を重ねる。Pi の電源は PoE+ から作り、
   AC100V は測定のためだけに電源基板に入れる。
@@ -39,11 +39,11 @@ make      # lint・テストを通してから Pi 4/5（arm64）用を作る →
 Pi で SPI と I2S を有効にし、校正係数を実測で決めてから起動する（[運用.md](docs/運用.md)）。
 
 ```sh
-./acmon -zmpt-cal <校正係数> -audio-device plughw:CARD=acmon -audio-format S32_LE -supply-channel 7
+./acmon -zmpt-cal <校正係数> -audio-device plughw:CARD=acmon -audio-format S32_LE -supply-channel 7 -vmid-channel 1
 curl -s localhost:9100/metrics
 ```
 
 ## 校正
 
-`-zmpt-cal`（`-zmpt-source i2s` のときは `-zmpt-i2s-cal`）が未設定だと `voltage_rms` は 0 になり、サグ/スウェルも
+`-zmpt-cal`（`-zmpt-source i2s` のときは `-zmpt-i2s-cal`）が未設定だと `voltage_rms` は 0 になり、サグ/スウェル/停電も
 判定しない。手順は [運用.md](docs/運用.md) の §3「校正」。
