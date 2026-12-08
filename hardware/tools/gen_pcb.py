@@ -221,15 +221,16 @@ def outline(board: pcbnew.BOARD) -> None:
 
 
 def silk(board: pcbnew.BOARD) -> None:
-    """pcb_layout.SILK の文字を置く。"""
+    """pcb_layout.SILK の文字を置く（サイズは高さ、または (幅, 高さ)）。"""
     layers = {"F.SilkS": pcbnew.F_SilkS, "B.SilkS": pcbnew.B_SilkS}
     for x, y, s, size, layer, rot in layout.SILK:
+        w, h = size if isinstance(size, tuple) else (size, size)
         t = pcbnew.PCB_TEXT(board)
         t.SetText(s)
         t.SetPosition(pt(x, y))
         t.SetLayer(layers[layer])
-        t.SetTextSize(pcbnew.VECTOR2I(MM(size), MM(size)))
-        t.SetTextThickness(MM(max(0.15, size * 0.15)))
+        t.SetTextSize(pcbnew.VECTOR2I(MM(w), MM(h)))
+        t.SetTextThickness(MM(max(0.15, h * 0.15)))
         t.SetTextAngleDegrees(rot)
         # 裏面の文字は、裏から見て読めるよう左右反転して置く
         t.SetMirrored(layer.startswith("B."))
@@ -308,15 +309,32 @@ def _best_ref_spot(
     return None if best is None else best[1:]
 
 
+def _fixed_ref_spot(
+    fp: pcbnew.FOOTPRINT, fixed: dict[str, tuple[float, float, int]]
+) -> tuple[float, float, int, Rect] | None:
+    """配置表の REF_POS で決めたリファレンスの位置（中心 x, y, 角度, 矩形）。"""
+    if fp.GetReference() not in fixed:
+        return None
+    x, y, ang = fixed[fp.GetReference()]
+    tb = box(fp.Reference().GetBoundingBox())
+    w, h = tb[2] - tb[0], tb[3] - tb[1]
+    if ang:
+        w, h = h, w
+    return x, y, ang, (x - w / 2, y - h / 2, x + w / 2, y + h / 2)
+
+
 def place_refs(board: pcbnew.BOARD) -> list[str]:
     """部品リファレンスをパッド・他のシルク・基板端に重ならない位置へ置く（貪欲法）。
 
+    配置表の REF_POS にある部品は、その位置に置く（先に置き、ほかの部品が避ける）。
     戻り値は置き場所が見つからず非表示にした部品。
     """
     hard, soft = _ref_obstacles(board)
+    fixed = getattr(layout, "REF_POS", {})
     fps = [f for f in board.GetFootprints() if f.GetReference() not in layout.BOTTOM]
+    refs = sorted(fps, key=lambda f: (f.GetReference() not in fixed, f.GetReference()))
     hidden = []
-    for fp in sorted(fps, key=lambda f: f.GetReference()):
+    for fp in refs:
         ref = fp.Reference()
         if fp.GetReference().startswith("H"):  # 取付穴にリファレンスは要らない
             set_flag(ref.SetVisible, value=False)
@@ -330,7 +348,7 @@ def place_refs(board: pcbnew.BOARD) -> list[str]:
         set_flag(ref.SetKeepUpright, value=True)
         ref.SetTextAngleDegrees(0)
         ref.SetPosition(fp.GetPosition())
-        spot = _best_ref_spot(fp, hard, soft)
+        spot = _fixed_ref_spot(fp, fixed) or _best_ref_spot(fp, hard, soft)
         if spot is None:
             set_flag(ref.SetVisible, value=False)
             hidden.append(fp.GetReference())

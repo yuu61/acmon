@@ -450,18 +450,15 @@ add(
         "J3",
         "Connector_Generic:Conn_01x02",
         "AC_9VAC_IN",
-        "TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-1,5-2-5.08_1x02_P5.08mm_Horizontal",
+        "acmon:PinHeader_1x03_P2.54mm_Pin2Removed",
         14,
         86,
         0,
         {"1": "AC_IN", "2": "GND"},
         mirror=True,
-        # フットプリントは端子台のまま（2 穴、5.08mm 間隔）。電源基板と重ねるので、
-        # 端子台の代わりに 1x3 ピンヘッダの中央のピンを抜いて立てる
-        mpn=(
-            "1x3 ピンヘッダ 2.54mm の中央のピンを抜いたもの"
-            "（秋月 PH-1x40SG を切る。端子台の穴に立てる）"
-        ),
+        # 電源基板と重ねるので、1x3 ピンヘッダの中央のピンを抜いて立てる（2 ピン、
+        # 5.08mm 間隔）。パッドと穴は端子台を載せていたときのまま（2.6mm、穴 1.3mm）
+        mpn="1x3 ピンヘッダ 2.54mm の中央のピンを抜いたもの（秋月 PH-1x40SG を切る）",
         desc=(
             "9VAC 入力（電源基板の裏面の J3 のソケットに挿さる。"
             "測定用トランスの二次、SELV のみ）"

@@ -12,8 +12,8 @@ x 100..185, y 44..100。取付穴 H1〜H4 と 40 ピンは同じ位置）。
   acmon-pwr/acmon.3dshapes/local/ に置いたときだけ写る（README.md の「配布 STEP」）。
 - Pi 4、スペーサ、ねじ頭、HAT の J1・J6 の延長ピン: 外形と高さだけの箱（簡易モデル）
 
-HAT の J3（端子台のフットプリントの 2 穴に、端子台の代わりに立てる 1x3 ピンヘッダ。
-中央のピンを抜く）の 3D モデルも、樹脂とピンの箱としてここで作り、
+HAT の J3（2 つの穴に立てる 1x3 ピンヘッダ。中央のピンを抜く）の 3D モデルも、
+樹脂とピンの箱としてここで作り、
 acmon-hat/acmon.3dshapes/ に置く。HAT の基板データの J3 はこのモデルを指す
 （tools/pcb_layout.py の MODELS）ので、HAT 単体の 3D（fab.py）と、この組立の両方に写る
 
@@ -106,7 +106,7 @@ PI_PARTS: list[tuple[str, list[tuple[float, float, float, float]], float, str]] 
 PI_HEADER_H = 2.5
 # HAT の J3 に立てるピンヘッダのモデル。寸法は秋月 PH-1x40SG の図（樹脂 2.50mm、嵌合側の
 # ピン 6.10mm、基板側のピン 3.00mm）。原点はフットプリントの原点（1 番のパッド）で、
-# ピンは端子台の 2 穴（HDR_PADS）に立つ。ピンは 1 本のモデルを 2 か所に置く（1 つの
+# ピンは 2 つの穴（HDR_PADS）に立つ。ピンは 1 本のモデルを 2 か所に置く（1 つの
 # STEP に立体が 2 つあると、色の指定の並びが書き出すたびに変わる）。HAT の J3 のモデルの
 # 指定（ファイルとずらし）が HDR_MODELS と違えば止める
 HDR_BODY_H, HDR_PIN_H, HDR_TAIL = 2.5, 6.1, 3.0

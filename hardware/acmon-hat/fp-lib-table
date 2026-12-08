@@ -1,0 +1,4 @@
+(fp_lib_table
+	(version 7)
+	(lib (name "acmon") (type "KiCad") (uri "${KIPRJMOD}/acmon.pretty") (options "") (descr "acmon 測定 HAT 専用フットプリント"))
+)

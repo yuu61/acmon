@@ -9764,7 +9764,7 @@
 				)
 			)
 		)
-		(property "Footprint" "TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-1,5-2-5.08_1x02_P5.08mm_Horizontal"
+		(property "Footprint" "acmon:PinHeader_1x03_P2.54mm_Pin2Removed"
 			(at 35.56 218.44 0)
 			(effects
 				(font
@@ -9800,7 +9800,7 @@
 				(hide yes)
 			)
 		)
-		(property "MPN" "1x3 ピンヘッダ 2.54mm の中央のピンを抜いたもの（秋月 PH-1x40SG を切る。端子台の穴に立てる）"
+		(property "MPN" "1x3 ピンヘッダ 2.54mm の中央のピンを抜いたもの（秋月 PH-1x40SG を切る）"
 			(at 35.56 218.44 0)
 			(effects
 				(font

@@ -14,6 +14,7 @@
 | `tools/assembly.py` | Pi・HAT・電源基板を重ねた 3D（箱で表した部品の寸法と出典は定数） |
 | `acmon-hat/` / `acmon-pwr/` | KiCad 10 プロジェクト（回路図・基板・設計ルール `*.kicad_dru`） |
 | `acmon-hat/acmon.kicad_sym` | KiCad 標準に無いシンボル（PCM1808、Vref ピンを power_out にした REF2030）。手で保守する |
+| `acmon-hat/acmon.pretty/` | HAT の J3 のフットプリント（中央のピンを抜いた 1×3 ピンヘッダ。パッドと穴は端子台を載せていたときのまま）。手で保守する |
 | `acmon-hat/acmon.3dshapes/` | HAT の J3 に立てるピンヘッダ（中央のピンを抜いた 1×3）の 3D モデル。`make asm` が作り直し、`pcb_layout.py` の `MODELS` が指す |
 | `acmon-pwr/acmon.3dshapes/` | `make asm` で生成する T1・絶縁シム、T2、裏面ソケット・シムの簡易 STEP。基板単体と組立で共用する。`local/` には配布 STEP を置く（下の「配布 STEP」） |
 | `acmon-pwr/acmon.kicad_sym`、`acmon-pwr/acmon.pretty/` | Block AVB・Ag5405 のシンボルとフットプリント、IEC C8 インレット、TI 推奨パターンの Q3A |
