@@ -1,173 +1,27 @@
 """acmon HAT の設計データ（回路図・基板・BOM の唯一の正）。
 
-座標は回路図シート上の位置で、単位は 2.54mm グリッド。rot は反時計回りの度数、
-mirror=True は左右反転（rot=0 のときのみ使う）。
-pins はピン名またはピン番号からネット名への対応。None は無接続（no_connect）。
+部品は回路図に置く順に PartList（catalog.py）へ足し、最後に DESIGN
+（domain.circuit.Design）にまとめる。座標・ピンの書き方は domain.circuit にある。
 ネット名 GND/+3V3/+5V は電源シンボル、それ以外はローカルラベルで、一直線に並んだ
-同一ネットのピンは gen_sch.py が実線ワイヤで結ぶ。
+同一ネットのピンは回路図の生成（gen_sch.py）が実線ワイヤで結ぶ。
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from catalog import FP_C0805, FP_R1206, PartList
+from domain.circuit import Assembly, Design, Part, TitleBlock
 
-G = 2.54  # 回路図グリッド[mm]
-
-Pos = tuple[float, float, int]  # 回路図上の x, y（グリッド単位）と回転角（度）
-Nets = tuple[str, str]  # 2 端子部品の各ピンのネット
-
-FP_R0603 = "Resistor_SMD:R_0603_1608Metric"
-FP_R1206 = "Resistor_SMD:R_1206_3216Metric"
-FP_C0603 = "Capacitor_SMD:C_0603_1608Metric"
-FP_C0805 = "Capacitor_SMD:C_0805_2012Metric"
-FP_SOT23 = "Package_TO_SOT_SMD:SOT-23"
-FP_TP = "TestPoint:TestPoint_Pad_D1.5mm"
-
-
-@dataclass
-class Part:
-    """回路図シンボル 1 個（複数ユニットの部品はユニットごとに 1 個）。"""
-
-    ref: str
-    lib_id: str
-    value: str
-    footprint: str
-    x: float  # グリッド単位
-    y: float
-    rot: int = 0
-    pins: dict[str, str | None] = field(default_factory=dict)
-    unit: int = 1
-    lcsc: str = ""
-    mpn: str = ""
-    desc: str = ""
-    # JLC=JLCPCB で SMT 実装 / HAND=手はんだ / NONE=部品なし(TP・穴) / DNP=未実装
-    assembly: str = "JLC"
-    in_bom: bool = True
-    on_board: bool = True
-    mirror: bool = False
-
-
-PARTS: list[Part] = []
-
-
-def add(p: Part) -> Part:
-    """部品を PARTS に登録して返す。"""
-    PARTS.append(p)
-    return p
-
-
-# --------------------------------------------------------------------------
-# LCSC 部品番号
-# （2026-12-06 に JLCPCB/LCSC の部品ページで型番・パッケージ・仕様を確認済み）
-# --------------------------------------------------------------------------
-R0603 = {
-    "100": ("C22775", "0603WAF1000T5E", "100Ω ±1% 0603"),
-    "1k": ("C21190", "0603WAF1001T5E", "1kΩ ±1% 0603"),
-    "10k": ("C25804", "0603WAF1002T5E", "10kΩ ±1% 0603"),
-    "20k": ("C4184", "0603WAF2002T5E", "20kΩ ±1% 0603"),
-    "68k": ("C23231", "0603WAF6802T5E", "68kΩ ±1% 0603"),
-    # LDO（U5）の分圧は ±0.1% 薄膜（出力の最悪値を PCM1808 の下限 4.5V の上に保つ）
-    "9.09k": ("C861611", "RT0603BRD079K09L", "9.09kΩ ±0.1% 25ppm 薄膜 0603"),
-    "66.5k": ("C861515", "RT0603BRD0766K5L", "66.5kΩ ±0.1% 25ppm 薄膜 0603"),
-    "100k": ("C25803", "0603WAF1003T5E", "100kΩ ±1% 0603"),
-}
-R1206 = {
-    "2k": ("C17944", "1206W4F2001T5E", "2kΩ ±1% 250mW 1206"),
-}
-CAPS = {
-    ("100n", FP_C0603): ("C14663", "CC0603KRX7R9BB104", "100nF 50V X7R 0603"),
-    ("10n", FP_C0603): ("C57112", "0603B103K500NT", "10nF 50V X7R 0603"),
-    ("1u", FP_C0603): ("C15849", "CL10A105KB8NNNC", "1µF 50V X5R 0603"),
-    ("10u", FP_C0805): ("C15850", "CL21A106KAYNNNE", "10µF 25V X5R 0805"),
-    ("4.7u", FP_C0805): ("C1779", "CL21A475KAQNNNE", "4.7µF 25V X5R 0805"),
-}
-MCP6002 = {"lcsc": "C7377", "mpn": "MCP6002T-I/SN"}
 FP_L0603 = "Inductor_SMD:L_0603_1608Metric"
+MCP6002 = {"lcsc": "C7377", "mpn": "MCP6002T-I/SN"}
 
-
-def res(ref: str, value: str, at: Pos, nets: Nets, *, fp: str = FP_R0603) -> Part:
-    """抵抗を追加する。nets は (1 番ピン, 2 番ピン) のネット。"""
-    table = R1206 if fp == FP_R1206 else R0603
-    lcsc, mpn, desc = table[value]
-    x, y, rot = at
-    return add(
-        Part(
-            ref,
-            "Device:R",
-            value,
-            fp,
-            x,
-            y,
-            rot,
-            {"1": nets[0], "2": nets[1]},
-            lcsc=lcsc,
-            mpn=mpn,
-            desc=desc,
-        ),
-    )
-
-
-def cap(ref: str, value: str, at: Pos, nets: Nets, *, fp: str = FP_C0603) -> Part:
-    """コンデンサを追加する。nets は (1 番ピン, 2 番ピン) のネット。"""
-    lcsc, mpn, desc = CAPS[value, fp]
-    x, y, rot = at
-    return add(
-        Part(
-            ref,
-            "Device:C",
-            value,
-            fp,
-            x,
-            y,
-            rot,
-            {"1": nets[0], "2": nets[1]},
-            lcsc=lcsc,
-            mpn=mpn,
-            desc=desc,
-        ),
-    )
-
-
-def dual_diode(ref: str, at: Pos, nets: Nets) -> Part:
-    """BAV99（2 個直列）を追加する。nets は (アノード端, カソード端) のネット。
-
-    ピン 1 = 一方のダイオードのアノード、2 = もう一方のカソード、3 = 中点（使わない）。
-    """
-    x, y, rot = at
-    return add(
-        Part(
-            ref,
-            "Diode:BAV99",
-            "BAV99",
-            FP_SOT23,
-            x,
-            y,
-            rot,
-            {"1": nets[0], "2": nets[1], "3": None},
-            lcsc="C2500",
-            mpn="BAV99,215",
-            desc="スイッチングダイオード 2 個直列 100V 215mA SOT-23（1N4148 相当）",
-        ),
-    )
-
-
-def tp(ref: str, at: tuple[float, float], net: str) -> Part:
-    """テストポイント（パッドのみ、部品なし）を追加する。"""
-    x, y = at
-    return add(
-        Part(
-            ref,
-            "Connector:TestPoint",
-            net.lstrip("/+"),
-            FP_TP,
-            x,
-            y,
-            0,
-            {"1": net},
-            assembly="NONE",
-            in_bom=False,
-        ),
-    )
+_parts = PartList()
+add, res, cap, dual_diode, tp = (
+    _parts.add,
+    _parts.res,
+    _parts.cap,
+    _parts.dual_diode,
+    _parts.tp,
+)
 
 
 # ==========================================================================
@@ -208,7 +62,7 @@ add(
             "Raspberry Pi 40ピン用 メス 2x20、上へ延長ピン"
             "（電源基板 acmon-pwr のソケットを挿す）"
         ),
-        assembly="HAND",
+        assembly=Assembly.HAND,
     ),
 )
 # Pi 4 の J14（PoE: Ethernet トランスのセンタータップ 4 本）を電源基板の J5 へ通すだけの
@@ -226,7 +80,7 @@ add(
         {"1": None, "2": None, "3": None, "4": None},
         mpn="2x2 スタッキングヘッダ 2.54mm 本体 8.5mm・尾 11mm（J1 と同じ物を切る）",
         desc="Pi の J14（PoE）を電源基板 J5 へ通す（この基板では無接続）",
-        assembly="HAND",
+        assembly=Assembly.HAND,
     ),
 )
 # 電源フラグ（ERC 用。部品ではない）は gen_sch.py 側で置く。
@@ -283,7 +137,7 @@ add(
             "ZMPT 入力（電源基板の裏面の J2 のソケットに挿さる。"
             "1=5V（電源基板では無接続）2=OUT 3,4=GND）"
         ),
-        assembly="HAND",
+        assembly=Assembly.HAND,
     ),
 )
 # 基板の外（ケーブル・モジュール）へ出す 5V の保護。短絡すると PTC が自己発熱で
@@ -430,7 +284,7 @@ add(
         },
         mpn="1x6 ピンヘッダ 2.54mm",
         desc="ADC 拡張 CH2-6（未実装）",
-        assembly="DNP",
+        assembly=Assembly.DNP,
     ),
 )
 # CH7: Pi の 5V 監視。LDO 入力（+5VF、フェライトビーズ後）を 1/2 に分圧して 2.5V にする
@@ -463,7 +317,7 @@ add(
             "9VAC 入力（電源基板の裏面の J3 のソケットに挿さる。"
             "測定用トランスの二次、SELV のみ）"
         ),
-        assembly="HAND",
+        assembly=Assembly.HAND,
     ),
 )
 # Rtop: 13Vrms 時 77mW、さらに +15% で 102mW（定格 250mW）。1206 の Basic 部品
@@ -551,7 +405,7 @@ add(
         mirror=True,
         mpn="はんだジャンパ（基板パターン）",
         desc="PCM1808 VINR の入力元: 1-2=AC-AC 系統（既定）/ 2-3=ZMPT 系統",
-        assembly="NONE",
+        assembly=Assembly.NONE,
         in_bom=False,
     ),
 )
@@ -640,7 +494,7 @@ for _i, _x in enumerate((132, 138, 144, 150), start=1):
             92,
             0,
             {},
-            assembly="NONE",
+            assembly=Assembly.NONE,
             in_bom=False,
         ),
     )
@@ -691,13 +545,22 @@ SUPPLY_FLAGS = [("+5V", 8, 66), ("+3V3", 14, 66), ("GND", 20, 66)]
 # 受動部品経由でしか給電されない電源ネットの PWR_FLAG（ネット, x, y）
 PWR_FLAG_NETS = [("+5VF", 26, 66)]
 
-# 回路図の表題欄
-TITLE_BLOCK = {
-    "title": "acmon AC100V 電源品質モニタ HAT",
-    "date": "2026-12-06",
-    "rev": "1.0",
-    "comments": [
+TITLE_BLOCK = TitleBlock(
+    title="acmon AC100V 電源品質モニタ HAT",
+    date="2026-12-06",
+    rev="1.0",
+    comments=(
         "Raspberry Pi 4 / ZMPT101B + MCP3208 / AC-AC → PCM1808 (I2S)",
         "一次側(100V)は基板に載せない（電源基板 acmon-pwr に載せる）。SELV のみ。",
-    ],
-}
+    ),
+)
+
+DESIGN = Design(
+    parts=tuple(_parts.parts),
+    title_block=TITLE_BLOCK,
+    texts=tuple(TEXTS),
+    notes=NOTES,
+    notes_pos=NOTES_POS,
+    supply_flags=tuple(SUPPLY_FLAGS),
+    pwr_flags=tuple(PWR_FLAG_NETS),
+)

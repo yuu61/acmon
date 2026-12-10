@@ -35,6 +35,8 @@ generate 後に kicad-cli が出力したネットリストとこの表を突き
                               1-2 は銅箔で短絡済み（net tie）だがネットは別
 """
 
+from domain.netcheck import NetSpec
+
 EXPECTED: dict[str, set[str]] = {
     "+5V": {"J1.2", "J1.4", "F1.1", "FB1.1"},
     # PTC（F1）の後で J2 から ZMPT モジュールへ出す 5V
@@ -210,7 +212,10 @@ OTHER_UNUSED = {
     "D6.3",
 }
 
-# 無接続であるべきピンすべて（check_netlist.py が使う）
+# 無接続であるべきピンすべて
 UNCONNECTED = (
     {f"J1.{p}" for p in J1_UNUSED} | {f"J6.{p}" for p in range(1, 5)} | OTHER_UNUSED
 )
+
+# 照合に使う表（check_netlist.py が project.Board.expected() で受け取る）
+SPEC = NetSpec(EXPECTED, UNCONNECTED)

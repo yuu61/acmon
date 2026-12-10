@@ -4,6 +4,13 @@ extend = "../../../pyproject.toml"
 cache-dir = "../../../.ruff_cache"
 
 [lint.flake8-tidy-imports.banned-api]
-# 対象の基板の選択（環境変数 ACMON_BOARD を import 時に読む）は入口のスクリプトが行う
+# 対象の基板の選択（環境変数 ACMON_BOARD）は入口のスクリプトが行う
 "project".msg = "infrastructure は対象の基板を知らない（パスは引数で受ける）"
-"netlist".msg = "選択中の基板に結び付いた入口。infrastructure.kicad_netlist を使う"
+# 基板の定義（設計データ・配置・期待ネットと、両基板の部品表）。定義の側が domain の型を使う
+"catalog".msg = "infrastructure は個々の基板を知らない（部品表は設計データの側）"
+"design".msg = "infrastructure は個々の基板を知らない（設計データは引数で受ける）"
+"design_pwr".msg = "infrastructure は個々の基板を知らない（設計データは引数で受ける）"
+"pcb_layout".msg = "infrastructure は個々の基板を知らない（配置は引数で受ける）"
+"pcb_layout_pwr".msg = "infrastructure は個々の基板を知らない（配置は引数で受ける）"
+"expected_nets".msg = "infrastructure は個々の基板を知らない（期待ネット表は引数で受ける）"
+"expected_nets_pwr".msg = "infrastructure は個々の基板を知らない（期待ネット表は引数で受ける）"

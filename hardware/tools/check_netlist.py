@@ -1,4 +1,4 @@
-"""回路図のネットリストが期待ネット表（project.expected）と完全一致するか検査する。
+"""選択中の基板の回路図のネットリストが期待ネット表（expected_nets*.py）と完全一致するか検査する。
 
 kicad-cli でネットリストを書き出して比較し、一致しなければ差分を表示して終了コード 1。
 照合の規則は domain.netcheck にある。
@@ -9,17 +9,16 @@ from __future__ import annotations
 import sys
 from typing import assert_never
 
-import netlist
+import project
 from domain.netcheck import (
     ExtraNet,
     Finding,
     MissingNet,
-    NetSpec,
     UnconnectedMismatch,
     WrongNet,
     check,
 )
-from project import expected
+from infrastructure import kicad_netlist
 
 
 def _pins(missing: tuple[str, ...], extra: tuple[str, ...]) -> list[str]:
@@ -43,8 +42,9 @@ def describe(f: Finding) -> list[str]:
 
 def main() -> int:
     """照合して結果を表示する。"""
-    spec = NetSpec(expected.EXPECTED, expected.UNCONNECTED)
-    result = check(spec, netlist.export())
+    board = project.selected()
+    netlist = kicad_netlist.export(board.sch, board.build_file(".net"))
+    result = check(board.expected(), netlist)
     for f in result.findings:
         print("\n".join(describe(f)))
     print(f"nets: {result.named} named, {result.unconnected} unconnected pins")

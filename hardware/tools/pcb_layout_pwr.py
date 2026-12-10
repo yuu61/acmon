@@ -1,6 +1,7 @@
 """Pi 4 と同じ外形の電源基板。単位 mm、KiCad 座標の x は右、y は下。"""
 
-BOARD = {"x0": 100.0, "y0": 44.0, "x1": 185.0, "y1": 100.0, "r": 3.0}
+from domain.layout import BoardLayout, Outline
+
 # J4 の樹脂ペグはメーカー図面で基板厚 1.2mm を指定している。
 THICKNESS = 1.2
 HAT_GAP = 25.0
@@ -9,16 +10,23 @@ SOCKET_SHIM = 2.0
 SOCKET_REFS = {"J1", "J2", "J3", "J5"}
 DRILLS = dict.fromkeys(SOCKET_REFS, 1.02)
 # C8 の溝が掛かる範囲だけ下辺を 0.67 mm 引っ込める。
-OUTLINE = [
-    (100, 44, 3),
-    (185, 44, 3),
-    (185, 100, 3),
-    (161.0, 100, 0),
-    (160.1, 99.33, 0),
-    (137.55, 99.33, 0),
-    (136.65, 100, 0),
-    (100, 100, 3),
-]
+OUTLINE = Outline(
+    x0=100.0,
+    y0=44.0,
+    x1=185.0,
+    y1=100.0,
+    r=3.0,
+    polygon=[
+        (100, 44, 3),
+        (185, 44, 3),
+        (185, 100, 3),
+        (161.0, 100, 0),
+        (160.1, 99.33, 0),
+        (137.55, 99.33, 0),
+        (136.65, 100, 0),
+        (100, 100, 3),
+    ],
+)
 
 ZONES = [
     # U2 の出力から Q1 の S 端子まで。C8 の GND パッドの南側で幅を確保する。
@@ -494,3 +502,24 @@ PREROUTES: list[
     ),
     ("/ZMPT_RET", 0.3, [("F.Cu", ["J2.3", "R3.2"])]),
 ]
+
+
+# gen_pcb.py・route.py が読むのはこの LAYOUT だけ。上に定数を足したらここにも渡す
+# （渡さない項目は domain.layout.BoardLayout の既定値になる）
+LAYOUT = BoardLayout(
+    outline=OUTLINE,
+    place=PLACE,
+    bottom=BOTTOM,
+    zones=ZONES,
+    zone_pad_connection=ZONE_PAD_CONNECTION,
+    netclasses=NETCLASSES,
+    autoroute=AUTOROUTE,
+    silk=SILK,
+    preroutes=PREROUTES,
+    stitch_keep_pads=STITCH_KEEP_PADS,
+    thickness=THICKNESS,
+    models=MODELS,
+    model_rotations=MODEL_ROTATIONS,
+    drills=DRILLS,
+    ref_pos=REF_POS,
+)

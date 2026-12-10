@@ -11,10 +11,9 @@
 （アナログ部品・U1 の入力・VREF から離す）。
 """
 
-BOARD = {"x0": 100.0, "y0": 44.0, "x1": 165.0, "y1": 100.0, "r": 3.0}
+from domain.layout import BoardLayout, Outline
 
-# 基板外形の多角形 [(x, y, 角の R)]。None なら BOARD の角 R 長方形
-OUTLINE = None
+OUTLINE = Outline(x0=100.0, y0=44.0, x1=165.0, y1=100.0, r=3.0)
 
 # ベタ（ネット, 層, 外形の頂点, 優先度）。HAT は表裏全面の GND
 _ALL = [(100.0, 44.0), (165.0, 44.0), (165.0, 100.0), (100.0, 100.0)]
@@ -224,3 +223,20 @@ PREROUTES: list[
         ],
     ),
 ]
+
+
+# gen_pcb.py・route.py が読むのはこの LAYOUT だけ。上に定数を足したらここにも渡す
+# （渡さない項目は domain.layout.BoardLayout の既定値になる）
+LAYOUT = BoardLayout(
+    outline=OUTLINE,
+    place=PLACE,
+    bottom=BOTTOM,
+    zones=ZONES,
+    zone_pad_connection=ZONE_PAD_CONNECTION,
+    netclasses=NETCLASSES,
+    autoroute=AUTOROUTE,
+    silk=SILK,
+    preroutes=PREROUTES,
+    stitch_keep_pads=STITCH_KEEP_PADS,
+    models=MODELS,
+)

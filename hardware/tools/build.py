@@ -18,10 +18,9 @@ import sys
 from pathlib import Path
 
 import kcli
+import project
 
 TOOLS = Path(__file__).resolve().parent
-ROOT = TOOLS.parent
-BUILD = ROOT / "build"
 KICAD_PY = kcli.KICAD_BIN / "python.exe"
 # KiCad / Freerouting が毎回出す既知の雑音行
 NOISE = ("couldn't be created", "memory leak", " INFO ")
@@ -43,11 +42,10 @@ def step(title: str, cmd: list[str]) -> None:
         raise SystemExit(msg)
 
 
-def erc(project: str) -> None:
+def erc(board: project.Board) -> None:
     """回路図の ERC を実行し、0 件でなければ終了する。"""
-    rpt = BUILD / f"{project}-erc.rpt"
-    sch = ROOT / project / f"{project}.kicad_sch"
-    kcli.run("sch", "erc", "--severity-all", "-o", str(rpt), str(sch))
+    rpt = board.build_file("-erc.rpt")
+    kcli.run("sch", "erc", "--severity-all", "-o", str(rpt), str(board.sch))
     m = re.search(r"ERC messages: (\d+)", rpt.read_text(encoding="utf-8"))
     if not m or m.group(1) != "0":
         msg = f"ERC 違反あり: {rpt}"
@@ -55,11 +53,10 @@ def erc(project: str) -> None:
     print("== ERC: 0 件")
 
 
-def drc(project: str) -> None:
+def drc(board: project.Board) -> None:
     """回路図との整合も含めた DRC を実行し、すべて 0 件でなければ終了する。"""
-    rpt = BUILD / f"{project}-drc.rpt"
-    pcb = ROOT / project / f"{project}.kicad_pcb"
-    args = ["--schematic-parity", "--severity-all", "-o", str(rpt), str(pcb)]
+    rpt = board.build_file("-drc.rpt")
+    args = ["--schematic-parity", "--severity-all", "-o", str(rpt), str(board.pcb)]
     kcli.run("pcb", "drc", *args)
     counts = re.findall(r"\*\* Found (\d+) ", rpt.read_text(encoding="utf-8"))
     if counts != ["0", "0", "0"]:
@@ -75,17 +72,18 @@ def main() -> int:
         "--no-route", action="store_true", help="基板生成と自動配線を省略する"
     )
     ap.add_argument("--passes", type=int, default=30)
+    boards = "、".join(f"{b.name} = {b.label}" for b in project.BOARDS.values())
     ap.add_argument(
         "--board",
-        choices=("hat", "pwr"),
-        default=os.environ.get("ACMON_BOARD", "hat"),
-        help="対象の基板（hat = 測定 HAT、pwr = 電源基板）",
+        choices=tuple(project.BOARDS),
+        default=os.environ.get(project.ENV, project.DEFAULT),
+        help=f"対象の基板（{boards}）",
     )
     args = ap.parse_args()
-    # 各工程のスクリプトは環境変数で対象の基板を選ぶ（tools/project.py）
-    os.environ["ACMON_BOARD"] = args.board
-    project = f"acmon-{args.board}"
-    print(f"== 対象: {project}")
+    board = project.BOARDS[args.board]
+    # 各工程のスクリプトは環境変数で対象の基板を選ぶ（project.selected()）
+    os.environ[project.ENV] = board.name
+    print(f"== 対象: {board.project}")
 
     py = sys.executable
     step("回路図生成", [py, "gen_sch.py"])
@@ -93,8 +91,8 @@ def main() -> int:
     if not args.no_route:
         step("基板生成", [str(KICAD_PY), "gen_pcb.py"])
         step("自動配線", [str(KICAD_PY), "route.py", "--passes", str(args.passes)])
-    erc(project)
-    drc(project)
+    erc(board)
+    drc(board)
     step("発注ファイル出力", [py, "fab.py"])
     return 0
 

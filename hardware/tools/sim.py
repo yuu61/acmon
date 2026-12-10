@@ -71,6 +71,11 @@ import spice
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
+    from domain.circuit import Part
+
+HAT_DESIGN = design.DESIGN
+PWR_DESIGN = design_pwr.DESIGN
+
 # ---------------------------------------------------------------------------
 # 電源と IC のモデル
 # ---------------------------------------------------------------------------
@@ -349,7 +354,7 @@ def spread(f: Callable[[Sequence[int]], float], n: int) -> Spread:
 
 
 # ---------------------------------------------------------------------------
-# design.py の部品表 → SPICE の行
+# 部品表（design.py の DESIGN）→ SPICE の行
 # ---------------------------------------------------------------------------
 def node(net: str) -> str:
     """ネット名を SPICE の節点名にする（GND は 0、+ は P に）。"""
@@ -365,23 +370,19 @@ def num(text: str) -> float:
     return float(m[1]) * SCALE[m[2]]
 
 
-def part(ref: str, unit: int = 1) -> design.Part:
+def part(ref: str, unit: int = 1) -> Part:
     """参照番号（とユニット）で部品を探す。"""
-    for p in design.PARTS:
-        if p.ref == ref and p.unit == unit:
-            return p
-    msg = f"部品が無い: {ref}"
-    raise KeyError(msg)
+    return HAT_DESIGN.part(ref, unit)
 
 
-def zmpt_amp() -> design.Part:
+def zmpt_amp() -> Part:
     """ZMPT 系統の非反転増幅の OP アンプ（U3A）。"""
     return part("U3")
 
 
-def pwr_part(ref: str) -> design.Part:
+def pwr_part(ref: str) -> Part:
     """電源基板（design_pwr.py）の抵抗。"""
-    for p in design_pwr.PARTS:
+    for p in PWR_DESIGN.parts:
         if p.ref == ref and p.lib_id == "Device:R":
             return p
     msg = f"電源基板に抵抗が無い: {ref}"
@@ -393,7 +394,7 @@ def pwr_ohms(ref: str) -> float:
     return num(pwr_part(ref).value)
 
 
-def tolerance(p: design.Part) -> Tol:
+def tolerance(p: Part) -> Tol:
     """抵抗の値と、部品表の説明にある許容差。"""
     m = TOLERANCE.search(p.desc)
     if m is None:
@@ -417,23 +418,23 @@ def per_volt() -> float:
     return zmpt_vrms(1.0) * math.sqrt(2)
 
 
-def find(lib_id: str) -> design.Part:
+def find(lib_id: str) -> Part:
     """lib_id で部品を 1 個探す。"""
-    found = [p for p in design.PARTS if p.lib_id == lib_id]
+    found = [p for p in HAT_DESIGN.parts if p.lib_id == lib_id]
     if len(found) != 1:
         msg = f"{lib_id} が {len(found)} 個ある"
         raise KeyError(msg)
     return found[0]
 
 
-def two_pin(p: design.Part) -> tuple[str, str]:
+def two_pin(p: Part) -> tuple[str, str]:
     """2 端子部品の節点。"""
     return node(p.pins["1"]), node(p.pins["2"])
 
 
-def resistor_part(a: str, b: str) -> design.Part:
+def resistor_part(a: str, b: str) -> Part:
     """ネット a・b の間の抵抗。"""
-    for p in design.PARTS:
+    for p in HAT_DESIGN.parts:
         if p.lib_id == "Device:R" and {p.pins["1"], p.pins["2"]} == {a, b}:
             return p
     msg = f"{a} と {b} の間に抵抗が無い"
@@ -469,13 +470,13 @@ def supply(name: str, net: str, volts: float | str, bench: Bench) -> str:
     return f"V{name} {node(net)} 0 {volts}"
 
 
-def passive(p: design.Part, _bench: Bench) -> list[str]:
+def passive(p: Part, _bench: Bench) -> list[str]:
     """抵抗・コンデンサ。"""
     a, b = two_pin(p)
     return [f"{p.ref} {a} {b} {num(p.value):.6g}"]
 
 
-def dual_diode(p: design.Part, bench: Bench) -> list[str]:
+def dual_diode(p: Part, bench: Bench) -> list[str]:
     """クランプの BAV99（2 個直列、diodes=False なら外す）。中点は内部の節点。"""
     if not bench.diodes:
         return []
@@ -484,7 +485,7 @@ def dual_diode(p: design.Part, bench: Bench) -> list[str]:
     return [f"{p.ref}A {anode} {mid} dclamp", f"{p.ref}B {mid} {cathode} dclamp"]
 
 
-def opamp(p: design.Part, bench: Bench) -> list[str]:
+def opamp(p: Part, bench: Bench) -> list[str]:
     """MCP6002 の 1 ユニット（電源ユニットは opamp の端子に回す）。"""
     if p.unit == OPAMP_POWER_UNIT:
         return []
@@ -500,18 +501,18 @@ def opamp(p: design.Part, bench: Bench) -> list[str]:
     return [*lines, f"X{p.ref}{p.unit} {plus} {minus} {out} {vdd} {vss} mcp6002"]
 
 
-def reference(p: design.Part, bench: Bench) -> list[str]:
+def reference(p: Part, bench: Bench) -> list[str]:
     """REF2030 は理想電源。"""
     line = supply(p.ref, p.pins["Vref"], rail_3v3(VREF, bench), bench)
     return [line + (" AC 1" if bench.inject == INJECT_VREF else "")]
 
 
-def ldo(p: design.Part, bench: Bench) -> list[str]:
+def ldo(p: Part, bench: Bench) -> list[str]:
     """LDO（U5）は理想電源。"""
     return [supply(p.ref, p.pins["OUT"], rail(ldo_out(), bench), bench)]
 
 
-def audio_adc(p: design.Part, bench: Bench) -> list[str]:
+def audio_adc(p: Part, bench: Bench) -> list[str]:
     """PCM1808 の入力は 60 kΩ で内部の 0.5 VCC（VREF 端子）へ、と入力保護。
 
     入力保護のダイオードには電流計（0 V の電源 V<ref><pin>H / L）を直列に入れる。
@@ -530,7 +531,7 @@ def audio_adc(p: design.Part, bench: Bench) -> list[str]:
     return lines
 
 
-def adc(p: design.Part, _bench: Bench) -> list[str]:
+def adc(p: Part, _bench: Bench) -> list[str]:
     """MCP3208 の入力は CPIN と入力保護（取り込みは kick_ratio で別に扱う）。
 
     入力保護のダイオードには電流計（0 V の電源 V<ref><ch>H / L）を直列に入れる。
@@ -549,20 +550,20 @@ def adc(p: design.Part, _bench: Bench) -> list[str]:
     return lines
 
 
-def wire(p: design.Part, _bench: Bench) -> list[str]:
+def wire(p: Part, _bench: Bench) -> list[str]:
     """フェライトビーズと PTC は直流の経路としてだけ入れる。"""
     # ここで流れる電流では電圧降下は無視できる（部品の特性は対象外）
     a, b = two_pin(p)
     return [f"R{p.ref} {a} {b} 1m"]
 
 
-def jumper(p: design.Part, bench: Bench) -> list[str]:
+def jumper(p: Part, bench: Bench) -> list[str]:
     """はんだジャンパはつないだ側を 1 mΩ に。"""
     a, b = (p.pins[k] for k in bench.jp1)
     return [f"R{p.ref} {node(a)} {node(b)} 1m"]
 
 
-ELEMENTS: dict[str, Callable[[design.Part, Bench], list[str]]] = {
+ELEMENTS: dict[str, Callable[[Part, Bench], list[str]]] = {
     "Device:R": passive,
     "Device:C": passive,
     "Diode:BAV99": dual_diode,
@@ -599,8 +600,8 @@ def models(bench: Bench) -> list[str]:
 def board(bench: Bench, stimulus: Sequence[str]) -> list[str]:
     """基板全体の回路（電源と、外から入れる信号 stimulus を足したもの）。"""
     lines = ["acmon-hat", *models(bench)]
-    for p in design.PARTS:
-        if p.assembly == "DNP" or p.lib_id.startswith(IGNORED):
+    for p in HAT_DESIGN.parts:
+        if p.dnp or p.lib_id.startswith(IGNORED):
             continue
         if p.lib_id not in ELEMENTS:
             msg = f"{p.ref} {p.lib_id} のモデルが無い"
@@ -917,7 +918,7 @@ def kick_ratio(ng: spice.Ngspice, vnow: float, vres: float) -> float:
     ch0 = find("Analog_ADC:MCP3208").pins["CH0"]
     nets = [
         p
-        for p in design.PARTS
+        for p in HAT_DESIGN.parts
         if p.lib_id in ("Device:R", "Device:C") and ch0 in p.pins.values()
     ]
     drive = next(p for p in nets if p.lib_id == "Device:R")
@@ -1037,7 +1038,7 @@ def surge_run(ng: spice.Ngspice, bench: Bench, volts: float) -> tuple[float, ...
     """
     pcm, c14 = find("acmon:PCM1808"), part("C14")
     clamp = [
-        f"@{p.ref.lower()}a[id]" for p in design.PARTS if p.lib_id == "Diode:BAV99"
+        f"@{p.ref.lower()}a[id]" for p in HAT_DESIGN.parts if p.lib_id == "Diode:BAV99"
     ]
     src = f"{SOURCE} {node(acac_in())} 0 PULSE(0 {volts:g} {SURGE_PULSE})"
     ng.load(board(bench, [src, f".save all {' '.join(clamp)}"]))
@@ -1089,7 +1090,7 @@ def surge_checks(ng: spice.Ngspice) -> list[Result]:
 
 
 def poe_input(
-    ng: spice.Ngspice, parts: dict[str, design.Part], v_j5: float, power: float
+    ng: spice.Ngspice, parts: dict[str, Part], v_j5: float, power: float
 ) -> tuple[float, float]:
     """J5 の全入力ペア・極性で、U2 の最低入力電圧と J5 の最大消費電力を返す。"""
     # DF06S の 25 °C の順方向特性の近似。L1〜L6 は各 0.15 Ω（DCR 最大）。
@@ -1133,7 +1134,7 @@ POE_V = 48.0
 
 
 def poe_output(
-    ng: spice.Ngspice, parts: dict[str, design.Part], tp3: float
+    ng: spice.Ngspice, parts: dict[str, Part], tp3: float
 ) -> tuple[list[float], list[float]]:
     """TP3 を tp3 にし、Pi の負荷を 0.6 → 3.0 → 0 A と変えたときの (Pi, HAT) の 5V。"""
     out_caps = [
@@ -1161,7 +1162,7 @@ def poe_output(
 
 def poe_checks(ng: spice.Ngspice) -> list[Result]:
     """802.3at Class 4、Pi 3.0 A + HAT 0.1 A の電圧と電力を調べる。"""
-    parts = {p.ref: p for p in design_pwr.PARTS}
+    parts = {p.ref: p for p in PWR_DESIGN.parts}
     pi_v_min, pi_v_max = 4.90, 5.25
     r_max = 0.040
     u2_vin_min, pd_w_max = 40.0, 25.5
@@ -1217,7 +1218,7 @@ def gain_parts() -> tuple[Tol, Tol]:
     rf = resistor_part(out, inn)
     rg = next(
         p
-        for p in design.PARTS
+        for p in HAT_DESIGN.parts
         if p.lib_id == "Device:R" and inn in p.pins.values() and p is not rf
     )
     return tolerance(rf), tolerance(rg)
@@ -1351,7 +1352,7 @@ def tolerance_checks(ng: spice.Ngspice) -> list[Result]:
 
 def hat_5v_range(ng: spice.Ngspice) -> tuple[float, float]:
     """PoE の計算の HAT の J1 の 5V の範囲（TP3 の調整の幅・Pi 0〜3 A）。"""
-    parts = {p.ref: p for p in design_pwr.PARTS}
+    parts = {p.ref: p for p in PWR_DESIGN.parts}
     traces = [poe_output(ng, parts, TP3_TARGET + d)[1] for d in (-TP3_SPAN, TP3_SPAN)]
     return min(map(min, traces)), max(map(max, traces))
 
@@ -1818,7 +1819,7 @@ def capacitor_between(a: str, b: str) -> float:
     """ネット a・b の間のコンデンサの容量（並列なら合計）。"""
     caps = [
         num(p.value)
-        for p in design.PARTS
+        for p in HAT_DESIGN.parts
         if p.lib_id == "Device:C" and {p.pins["1"], p.pins["2"]} == {a, b}
     ]
     if not caps:

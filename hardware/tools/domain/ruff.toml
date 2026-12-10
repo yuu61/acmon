@@ -17,6 +17,13 @@ cache-dir = "../../../.ruff_cache"
 "kcli".msg = "domain は kicad-cli を呼ばない（infrastructure へ）"
 "sexpr".msg = "KiCad のファイル形式は infrastructure で扱う"
 "infrastructure".msg = "domain は infrastructure に依存しない（向きは infrastructure → domain）"
-# 対象の基板の選択（環境変数 ACMON_BOARD を import 時に読む）
-"project".msg = "domain は対象の基板を知らない（期待表・パスは引数で受ける）"
-"netlist".msg = "選択中の基板に結び付いた入口。domain は domain.netlist を使う"
+# 対象の基板の選択（環境変数 ACMON_BOARD）と、基板ごとのパス
+"project".msg = "domain は対象の基板を知らない（設計データ・期待表は引数で受ける）"
+# 基板の定義（設計データ・配置・期待ネットと、両基板の部品表）。定義の側が domain の型を使う
+"catalog".msg = "domain は個々の基板を知らない（部品表は設計データの側）"
+"design".msg = "domain は個々の基板を知らない（設計データは引数で受ける）"
+"design_pwr".msg = "domain は個々の基板を知らない（設計データは引数で受ける）"
+"pcb_layout".msg = "domain は個々の基板を知らない（配置は引数で受ける）"
+"pcb_layout_pwr".msg = "domain は個々の基板を知らない（配置は引数で受ける）"
+"expected_nets".msg = "domain は個々の基板を知らない（期待ネット表は引数で受ける）"
+"expected_nets_pwr".msg = "domain は個々の基板を知らない（期待ネット表は引数で受ける）"

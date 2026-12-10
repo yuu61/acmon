@@ -8,8 +8,10 @@
 | パス | 内容 |
 |---|---|
 | `tools/design.py` / `tools/design_pwr.py` | 回路の正（部品・接続・LCSC 番号・設計メモ） |
+| `tools/catalog.py` | 両基板で使う抵抗・コンデンサ・BAV99・テストポイントの部品表（LCSC 番号） |
 | `tools/expected_nets.py` / `tools/expected_nets_pwr.py` | データシートのピン番号から起こした期待ネット |
 | `tools/pcb_layout.py` / `tools/pcb_layout_pwr.py` | 部品配置と固定配線（`PREROUTES`） |
+| `tools/domain/` / `tools/infrastructure/` | 回路・基板の型と規則 / KiCad とのやり取り（層の分け方は `tools/__init__.py`） |
 | `tools/sim.py` | アナログ部のシミュレーション |
 | `tools/assembly.py` | Pi・HAT・電源基板を重ねた 3D（箱で表した部品の寸法と出典は定数） |
 | `acmon-hat/` / `acmon-pwr/` | KiCad 10 プロジェクト（回路図・基板・設計ルール `*.kicad_dru`） |

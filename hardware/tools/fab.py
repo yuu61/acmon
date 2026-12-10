@@ -28,40 +28,36 @@ from __future__ import annotations
 
 import sys
 
-import netlist
 import project
 from domain import fabrication
 from domain.netlist import natural
-from infrastructure import fab_csv, kicad_fab
-
-PCB = project.PCB
-BUILD = project.BUILD
-FAB = project.FAB
-NAME = project.PROJECT
+from infrastructure import fab_csv, kicad_fab, kicad_netlist
 
 
-def export() -> None:
+def export(board: project.Board) -> None:
     """発注ファイル一式を書き出し、出力したものを表示する。"""
-    FAB.mkdir(exist_ok=True)
-    comps = sorted(netlist.export().components, key=lambda c: natural(c.ref))
-    zip_path = FAB / f"{NAME}-gerber.zip"
-    gerbers = kicad_fab.gerber_zip(PCB, BUILD / f"{NAME}-gerber", zip_path)
-    fab_csv.write_bom(FAB / f"{NAME}-bom-jlc.csv", fabrication.jlc_bom(comps))
-    places = kicad_fab.placements(PCB, BUILD / f"{NAME}-pos.csv")
+    project.FAB.mkdir(exist_ok=True)
+    netlist = kicad_netlist.export(board.sch, board.build_file(".net"))
+    comps = sorted(netlist.components, key=lambda c: natural(c.ref))
+    zip_path = board.fab_file("-gerber.zip")
+    gerbers = kicad_fab.gerber_zip(board.pcb, board.build_file("-gerber"), zip_path)
+    fab_csv.write_bom(board.fab_file("-bom-jlc.csv"), fabrication.jlc_bom(comps))
+    places = kicad_fab.placements(board.pcb, board.build_file("-pos.csv"))
     cpl = fabrication.jlc_cpl(comps, places)
-    fab_csv.write_cpl(FAB / f"{NAME}-cpl-jlc.csv", cpl)
-    fab_csv.write_full_bom(FAB / f"{NAME}-bom-full.csv", fabrication.full_bom(comps))
-    kicad_fab.schematic_pdf(netlist.SCH, FAB / f"{NAME}-sch.pdf")
-    pics = kicad_fab.images(PCB, FAB, NAME)
+    fab_csv.write_cpl(board.fab_file("-cpl-jlc.csv"), cpl)
+    full = fabrication.full_bom(comps)
+    fab_csv.write_full_bom(board.fab_file("-bom-full.csv"), full)
+    kicad_fab.schematic_pdf(board.sch, board.fab_file("-sch.pdf"))
+    pics = kicad_fab.images(board.pcb, project.FAB, board.project)
     print(f"{zip_path.name}: {len(gerbers)} files: {', '.join(gerbers)}")
-    print(f"JLC 実装 {len(cpl)} 点の BOM/CPL を出力 -> {FAB}")
+    print(f"JLC 実装 {len(cpl)} 点の BOM/CPL を出力 -> {project.FAB}")
     print(f"画像 {len(pics)} 枚: {', '.join(p.name for p in pics)}")
 
 
 def main() -> int:
     """発注ファイル一式を出力する。設計に発注できない点があれば理由を出して終了する。"""
     try:
-        export()
+        export(project.selected())
     except fabrication.FabricationError as e:
         raise SystemExit(str(e)) from e
     return 0

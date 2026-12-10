@@ -1,6 +1,6 @@
 """発注の規則: JLCPCB に実装させる部品の BOM・座標（CPL）と、全部品表。
 
-部品の実装区分は回路図の Assembly フィールド（design.py の Part.assembly）で決まる。
+部品の実装区分は回路図の Assembly フィールド（domain.circuit.Part.assembly）で決まる。
 JLC 実装の部品には LCSC 番号が要り、座標ファイルにも載っていなければならない。
 """
 
@@ -9,24 +9,15 @@ from __future__ import annotations
 import re
 from collections import defaultdict
 from dataclasses import dataclass
-from enum import StrEnum
 from typing import TYPE_CHECKING
 
+from domain.circuit import Assembly, is_mounting_hole
 from domain.netlist import natural
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
     from domain.netlist import Component
-
-
-class Assembly(StrEnum):
-    """部品の実装区分（回路図の Assembly フィールドの値）。"""
-
-    JLC = "JLC"  # JLCPCB で SMT 実装
-    HAND = "HAND"  # 手はんだ
-    NONE = "NONE"  # 部品なし（テストポイント・取付穴）
-    DNP = "DNP"  # 未実装
 
 
 class FabricationError(ValueError):
@@ -133,5 +124,5 @@ def full_bom(components: Iterable[Component]) -> list[Component]:
     return [
         c
         for c in components
-        if not (c.field("Assembly") == Assembly.NONE and c.ref.startswith("H"))
+        if not (c.field("Assembly") == Assembly.NONE and is_mounting_hole(c.ref))
     ]

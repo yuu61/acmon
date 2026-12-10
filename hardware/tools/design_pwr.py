@@ -6,7 +6,7 @@ AC100V は測定だけに使い、HAT の 2 系統の測定入力（ZMPT101B の
 Block AVB 1,5/2/9 の 9V 巻線 → HAT J3）を作る。HAT の上に 40 ピンのソケット（裏面）で
 重ねる。
 
-書式は design.py と同じ（座標は回路図のグリッド単位、pins はピン名か番号 → ネット名）。
+書式は design.py と同じ（座標・ピンの書き方は domain.circuit）。
 
 測定系の二次側（ZMPT_OUT/ZMPT_RET、AC9_A/AC9_B）はこの基板の GND に接続しない。
 基準は HAT 側で取る（HAT の J2-3/4 と J3-2 が HAT の GND）。この基板の GND には Pi の
@@ -16,68 +16,14 @@ Block AVB 1,5/2/9 の 9V 巻線 → HAT J3）を作る。HAT の上に 40 ピン
 
 from __future__ import annotations
 
-from design import CAPS, FP_C0603, FP_C0805, FP_TP, G, Part
+from catalog import FP_C0603, FP_C0805, FP_R0603, PartList
+from domain.circuit import Assembly, Design, Part, TitleBlock
 
-__all__ = ["NOTES", "NOTES_POS", "PARTS", "TEXTS", "TITLE_BLOCK", "G"]
-
-PARTS: list[Part] = []
-
-FP_R0603 = "Resistor_SMD:R_0603_1608Metric"
 FP_R0414 = "Resistor_THT:R_Axial_DIN0414_L11.9mm_D4.5mm_P5.08mm_Vertical"
 FP_SOCK = "Connector_PinSocket_2.54mm:PinSocket_1x{n:02d}_P2.54mm_Vertical"
 
-
-def add(p: Part) -> Part:
-    """部品を PARTS に登録して返す。"""
-    PARTS.append(p)
-    return p
-
-
-def cap(
-    ref: str,
-    value: str,
-    at: tuple[float, float, int],
-    nets: tuple[str, str],
-    *,
-    fp: str = FP_C0603,
-) -> Part:
-    """コンデンサを追加する。nets は (1 番ピン, 2 番ピン) のネット。"""
-    lcsc, mpn, desc = CAPS[value, fp]
-    x, y, rot = at
-    return add(
-        Part(
-            ref,
-            "Device:C",
-            value,
-            fp,
-            x,
-            y,
-            rot,
-            {"1": nets[0], "2": nets[1]},
-            lcsc=lcsc,
-            mpn=mpn,
-            desc=desc,
-        ),
-    )
-
-
-def tp(ref: str, at: tuple[float, float], net: str) -> Part:
-    """テストポイント（パッドのみ、部品なし）を追加する。"""
-    x, y = at
-    return add(
-        Part(
-            ref,
-            "Connector:TestPoint",
-            net.lstrip("/+"),
-            FP_TP,
-            x,
-            y,
-            0,
-            {"1": net},
-            assembly="NONE",
-            in_bom=False,
-        ),
-    )
+_parts = PartList()
+add, cap, tp = _parts.add, _parts.cap, _parts.tp
 
 
 # ==========================================================================
@@ -97,7 +43,7 @@ add(
         mirror=True,
         mpn="Schurter 4300.0104",
         desc="IEC C8 インレット 2.5A 250VAC（C7 電源コード用、基板実装）",
-        assembly="HAND",
+        assembly=Assembly.HAND,
     ),
 )
 # AC100V の負荷は T1（1.5VA）と ZMPT（約 2mA）だけで、定常は数十 mA。ヒューズの役目は
@@ -116,7 +62,7 @@ add(
         {"1": "AC1_IN", "2": "AC1"},
         mpn="Schurter FAB 0031.3551 + Schurter SPT 0001.2506",
         desc="閉鎖型ヒューズホルダー + 交換式 5x20 管ヒューズ T1.6A 1500A@250V",
-        assembly="HAND",
+        assembly=Assembly.HAND,
     ),
 )
 
@@ -140,7 +86,7 @@ add(
         {"1": "POE1", "2": "POE2", "3": "POE3", "4": "POE4"},
         mpn="Samtec ESQ-102-44-G-D",
         desc="PoE 入力（裏面実装。HAT J6 の延長ピンに挿す。Pi J14 のセンタータップ）",
-        assembly="HAND",
+        assembly=Assembly.HAND,
     ),
 )
 for _ref, _y, _ac in (("BR1", 88, ("POE3", "POE4")), ("BR2", 103, ("POE1", "POE2"))):
@@ -238,7 +184,7 @@ add(
         },
         mpn="Silvertel Ag5405",
         desc="PoE 受電モジュール 5V 25.5W（802.3at Type 2 Class 4、入出力 1500Vpk）",
-        assembly="HAND",
+        assembly=Assembly.HAND,
     ),
 )
 # 出力容量: データシート 8.2 の Ag5405 は 470〜1000µF、ESR 300mΩ 以下（100kHz）。
@@ -255,7 +201,7 @@ add(
         {"1": "VPD", "2": "GND"},
         mpn="Panasonic EEU-FR1A681（FR、φ8×11.5、リード間 3.5mm）",
         desc="電解 680µF 10V 低インピーダンス（Ag5405 の出力容量）",
-        assembly="HAND",
+        assembly=Assembly.HAND,
     ),
 )
 # Table 4: ADJ と -VDC の間で昇圧、+VDC の間で降圧。出荷時は両方 DNP。
@@ -271,7 +217,7 @@ add(
         0,
         {"1": "ADJ", "2": "GND"},
         desc="Ag5405 昇圧調整（ADJ と GND の間、R5 と択一。抵抗値は実測で選定）",
-        assembly="DNP",
+        assembly=Assembly.DNP,
     ),
 )
 add(
@@ -285,7 +231,7 @@ add(
         0,
         {"1": "ADJ", "2": "VPD"},
         desc="Ag5405 降圧調整（ADJ と VPD の間、R4 と択一。抵抗値は実測で選定）",
-        assembly="DNP",
+        assembly=Assembly.DNP,
     ),
 )
 
@@ -369,7 +315,7 @@ add(
         J1_NETS,
         mpn="Samtec ESQ-120-44-G-D",
         desc="40 ピン メス 2x20（裏面実装。HAT のスタッキングヘッダに挿す）",
-        assembly="HAND",
+        assembly=Assembly.HAND,
     ),
 )
 
@@ -402,7 +348,7 @@ add(
         },
         mpn="Block AVB 1,5/2/9",
         desc="安全絶縁トランス 1.5VA 2×115V/2×9V EI30（HAT の AC-AC 入力用）",
-        assembly="HAND",
+        assembly=Assembly.HAND,
     ),
 )
 add(
@@ -422,7 +368,7 @@ add(
             "9VAC 出力（裏面実装。HAT J3 のヘッダに挿す。極性なし。"
             "3 番が HAT の GND（HAT J3 の 2 番）に当たる）"
         ),
-        assembly="HAND",
+        assembly=Assembly.HAND,
     ),
 )
 # ZMPT101B（2mA/2mA、1000:1000）。仕様（誤差・直線性・位相）は負担抵抗 100Ω の条件で
@@ -442,7 +388,7 @@ for _ref, _x, _nets in (("R1", 14, ("AC1", "ZP1")), ("R2", 14, ("AC2", "ZP2"))):
             {"1": _nets[0], "2": _nets[1]},
             mpn="Vishay MBE04140C2942FC100（MBE/SMA 0414）",
             desc="金属皮膜 29.4kΩ 1% 1W 50ppm 500V、1.2/50µs サージ定格あり",
-            assembly="HAND",
+            assembly=Assembly.HAND,
         ),
     )
 add(
@@ -459,7 +405,7 @@ add(
         lcsc="C111858",
         mpn="ZMPT101B",
         desc="電圧検出用 電流トランス 2mA/2mA 4kV（HAT の ZMPT 入力用）",
-        assembly="HAND",
+        assembly=Assembly.HAND,
     ),
 )
 add(
@@ -490,7 +436,7 @@ add(
         {"1": None, "2": "ZMPT_OUT", "3": "ZMPT_RET", "4": "ZMPT_RET"},
         mpn="Samtec ESQ-104-44-G-S",
         desc="ZMPT 出力（裏面実装。HAT J2 のヘッダに挿す。1=無接続 2=OUT 3,4=RET）",
-        assembly="HAND",
+        assembly=Assembly.HAND,
     ),
 )
 
@@ -508,7 +454,7 @@ for _i, _x in enumerate((90, 96, 102, 108), start=1):
             60,
             0,
             {},
-            assembly="NONE",
+            assembly=Assembly.NONE,
             in_bom=False,
         ),
     )
@@ -545,15 +491,25 @@ SUPPLY_FLAGS: list[tuple[str, float, float]] = [("+5V", 90, 22)]
 # AC1/AC2 は IEC C8 インレット経由で基板の外から来る
 PWR_FLAG_NETS: list[tuple[str, float, float]] = [("AC1", 12, 28), ("AC2", 18, 28)]
 
-TITLE_BLOCK = {
-    "title": "acmon 電源基板（PoE → 5V / 測定用トランス）",
-    "date": "2026-12-07",
-    "rev": "1.0",
-    "comments": [
+TITLE_BLOCK = TitleBlock(
+    title="acmon 電源基板（PoE → 5V / 測定用トランス）",
+    date="2026-12-07",
+    rev="1.0",
+    comments=(
         (
             "PoE（Ag5405）+ LM74700 理想ダイオード → Pi 40ピン 5V"
             " / ZMPT101B / Block AVB 1,5/2/9"
         ),
         "一次側（AC100V）を含む。筐体に収め、通電中は触れない。",
-    ],
-}
+    ),
+)
+
+DESIGN = Design(
+    parts=tuple(_parts.parts),
+    title_block=TITLE_BLOCK,
+    texts=tuple(TEXTS),
+    notes=NOTES,
+    notes_pos=NOTES_POS,
+    supply_flags=tuple(SUPPLY_FLAGS),
+    pwr_flags=tuple(PWR_FLAG_NETS),
+)

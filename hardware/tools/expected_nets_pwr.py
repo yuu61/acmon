@@ -31,6 +31,8 @@ generate 後に kicad-cli が出力したネットリストとこの表を突き
                               ソケット）の 1・3 番が真下に来る（2 番は空き）
 """
 
+from domain.netcheck import NetSpec
+
 _GND_PINS = ("6", "9", "14", "20", "25", "30", "34", "39")
 
 EXPECTED: dict[str, set[str]] = {
@@ -97,7 +99,7 @@ EXPECTED: dict[str, set[str]] = {
 
 _J1_USED = {"2", "4", *_GND_PINS}
 
-# 無接続であるべきピンすべて（check_netlist.py が使う）
+# 無接続であるべきピンすべて
 UNCONNECTED = {f"J1.{p}" for p in range(1, 41) if str(p) not in _J1_USED} | {
     "T1.4",  # 未使用の一次巻線（100V が誘起される）
     "T1.5",
@@ -111,3 +113,6 @@ UNCONNECTED = {f"J1.{p}" for p in range(1, 41) if str(p) not in _J1_USED} | {
     "U2.5",
     "U2.6",
 }
+
+# 照合に使う表（check_netlist.py が project.Board.expected() で受け取る）
+SPEC = NetSpec(EXPECTED, UNCONNECTED)

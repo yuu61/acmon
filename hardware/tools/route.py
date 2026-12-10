@@ -1,7 +1,8 @@
 """固定配線を引き、Freerouting で自動配線し、GND ベタを充填して保存する。
 
-対象の基板は環境変数 ACMON_BOARD（tools/project.py）で選ぶ。配置データの AUTOROUTE が
-False の基板は、固定配線（PREROUTES）だけで仕上げる。
+対象の基板は環境変数 ACMON_BOARD（tools/project.py）で選ぶ。配置データ
+（domain.layout.BoardLayout）の autoroute が False の基板は、固定配線（preroutes）だけで
+仕上げる。
 
 KiCad 同梱 Python で実行:
   "C:/Program Files/KiCad/10.0/bin/python.exe" route.py [--passes N]
@@ -21,12 +22,14 @@ import gen_pcb
 import kcli
 import pcbnew
 import project
-from project import layout
+from domain.layout import Point, Rect, seg_dist
 
-PCB = gen_pcb.PCB
+BOARD = gen_pcb.BOARD
+LAYOUT = gen_pcb.LAYOUT
+PCB = BOARD.pcb
 BUILD = project.BUILD
-DSN = BUILD / f"{project.PROJECT}.dsn"
-SES = BUILD / f"{project.PROJECT}.ses"
+DSN = BOARD.build_file(".dsn")
+SES = BOARD.build_file(".ses")
 JAR = Path(os.environ.get("FREEROUTING_JAR", BUILD / "freerouting.jar"))
 
 STITCH_PITCH = 3.0  # スティッチングビアの格子間隔 mm
@@ -40,8 +43,6 @@ STITCH_COURTYARD = 0.3  # 部品コートヤードの外側に取る余白 mm
 STITCH_PROBES = ((0, 0), (0.6, 0), (-0.6, 0), (0, 0.6), (0, -0.6))
 VIA_DIAMETER = 0.6
 VIA_DRILL = 0.3
-
-Point = tuple[float, float]
 
 
 def strip_board(board: pcbnew.BOARD) -> None:
@@ -83,12 +84,12 @@ def _net_code(board: pcbnew.BOARD, net: str) -> int:
 
 
 def plan_preroutes(board: pcbnew.BOARD) -> list[Run]:
-    """layout.PREROUTES を区間の並びにする。
+    """配置データの固定配線を区間の並びにする。
 
     strip_board の前に呼ぶ（後で部品を読むと KiCad 10 の SWIG が落ちる）。
     """
     runs = []
-    for net, width, parts in layout.PREROUTES:
+    for net, width, parts in LAYOUT.preroutes:
         code = _net_code(board, net)
         for i, (layer, points) in enumerate(parts):
             xy = [_xy(board, p) for p in points]
@@ -141,7 +142,7 @@ def route(passes: int) -> None:
     runs = plan_preroutes(board)
     strip_board(board)
     print(f"fixed: {preroute(board, runs)} segments")
-    if not layout.AUTOROUTE:
+    if not LAYOUT.autoroute:
         pcbnew.SaveBoard(str(PCB), board)
         return
     BUILD.mkdir(exist_ok=True)
@@ -163,7 +164,7 @@ class StitchSite:
 
     gnd_code: int
     zones: list[pcbnew.ZONE]  # GND ベタ
-    blocked: list[gen_pcb.Rect] = field(default_factory=list)  # 部品・パッド
+    blocked: list[Rect] = field(default_factory=list)  # 部品・パッド
     segs: list[tuple[Point, Point, float, int]] = field(default_factory=list)
 
     @classmethod
@@ -177,11 +178,11 @@ class StitchSite:
                 bb = fp.GetCourtyard(layer).BBox()
                 if bb.GetWidth() > 0:
                     site.blocked.append(gen_pcb.box(bb, STITCH_COURTYARD))
-        # 絶縁距離を広く取るパッド（layout.STITCH_KEEP_PADS）は、その距離まで離す
+        # 絶縁距離を広く取るパッド（配置データの stitch_keep_pads）は、その距離まで離す
         site.blocked.extend(
             gen_pcb.box(
                 p.GetBoundingBox(),
-                layout.STITCH_KEEP_PADS.get(fp.GetReference(), STITCH_KEEP),
+                LAYOUT.stitch_keep_pads.get(fp.GetReference(), STITCH_KEEP),
             )
             for fp in board.GetFootprints()
             for p in fp.Pads()
@@ -198,13 +199,13 @@ class StitchSite:
 
     def allows(self, x: float, y: float) -> bool:
         """(x, y) にビアを置けるか。"""
-        if not gen_pcb.point_in_board(x, y, STITCH_EDGE):
+        if not LAYOUT.outline.contains(x, y, STITCH_EDGE):
             return False
         if any(r[0] < x < r[2] and r[1] < y < r[3] for r in self.blocked):
             return False
         for a, c, half_width, net in self.segs:
             keep = STITCH_KEEP_GND if net == self.gnd_code else STITCH_KEEP
-            if gen_pcb.seg_dist((x, y), a, c) < half_width + keep:
+            if seg_dist((x, y), a, c) < half_width + keep:
                 return False
         return all(
             any(
@@ -220,23 +221,17 @@ class StitchSite:
 def stitch_vias(board: pcbnew.BOARD) -> int:
     """表裏 GND ベタの両方が充填されている場所に格子状のスティッチングビアを打つ。"""
     site = StitchSite.from_board(board)
-    b = layout.BOARD
     n = 0
-    y = b["y0"] + STITCH_MARGIN
-    while y < b["y1"] - 1.0:
-        x = b["x0"] + STITCH_MARGIN
-        while x < b["x1"] - 1.0:
-            if site.allows(x, y):
-                v = pcbnew.PCB_VIA(board)
-                v.SetPosition(gen_pcb.pt(x, y))
-                # 通常パッドスタックでは F.Cu に設定した径が全層に適用される
-                v.SetWidth(pcbnew.F_Cu, pcbnew.FromMM(VIA_DIAMETER))
-                v.SetDrill(pcbnew.FromMM(VIA_DRILL))
-                v.SetNetCode(site.gnd_code)
-                board.Add(v)
-                n += 1
-            x += STITCH_PITCH
-        y += STITCH_PITCH
+    for x, y in LAYOUT.outline.grid(STITCH_MARGIN, STITCH_PITCH):
+        if site.allows(x, y):
+            v = pcbnew.PCB_VIA(board)
+            v.SetPosition(gen_pcb.pt(x, y))
+            # 通常パッドスタックでは F.Cu に設定した径が全層に適用される
+            v.SetWidth(pcbnew.F_Cu, pcbnew.FromMM(VIA_DIAMETER))
+            v.SetDrill(pcbnew.FromMM(VIA_DRILL))
+            v.SetNetCode(site.gnd_code)
+            board.Add(v)
+            n += 1
     return n
 
 

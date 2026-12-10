@@ -42,6 +42,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 import kcli
+import project
 import sexpr
 from pcb_layout_pwr import (
     BODY_MODELS,
@@ -57,12 +58,12 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
-ROOT = kcli.ROOT
-BUILD = ROOT / "build" / "asm"
-FAB = ROOT / "fab"
-HAT_PCB = ROOT / "acmon-hat" / "acmon-hat.kicad_pcb"
-PWR_PCB = ROOT / "acmon-pwr" / "acmon-pwr.kicad_pcb"
-PWR_MODEL_DIR = PWR_PCB.parent / MODEL_DIR
+HAT, PWR = project.BOARDS["hat"], project.BOARDS["pwr"]
+BUILD = project.BUILD / "asm"
+FAB = project.FAB
+HAT_PCB = HAT.pcb
+PWR_PCB = PWR.pcb
+PWR_MODEL_DIR = PWR.directory / MODEL_DIR
 NAME = "acmon-asm"
 
 # 載せるモデルの XY の原点（H1 の中心。2 枚とも同じ位置）
@@ -111,7 +112,7 @@ PI_HEADER_H = 2.5
 # 指定（ファイルとずらし）が HDR_MODELS と違えば止める
 HDR_BODY_H, HDR_PIN_H, HDR_TAIL = 2.5, 6.1, 3.0
 HDR_PADS = [(0.0, 0.0), (5.08, 0.0)]
-HAT_MODEL_DIR = ROOT / "acmon-hat" / "acmon.3dshapes"
+HAT_MODEL_DIR = HAT.directory / "acmon.3dshapes"
 HDR_NAME = "PinHeader_1x03_P2.54mm_Pin2Removed"
 HDR_MODELS = {
     "J3": [

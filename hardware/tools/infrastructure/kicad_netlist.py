@@ -1,6 +1,6 @@
 """回路図から KiCad 形式のネットリストを書き出し、domain.netlist の型に読み込む。
 
-KiCad 同梱の Python 3.11 で動く gen_pcb.py からも（netlist.py 経由で）使うので、
+KiCad 同梱の Python 3.11 で動く gen_pcb.py からも使うので、
 3.11 で動く書き方に留める。
 """
 
