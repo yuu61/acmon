@@ -64,6 +64,21 @@ make は PowerShell から実行する（MSYS2 の make）。中身は `tools/bu
 回路を変えるときは、`design*.py` と `expected_nets*.py` の両方を直し、配置は `pcb_layout*.py` で調整する。
 部品の値や品名を変えたら、配線済みの基板のまま（`--no-route`）では回路図との差分で DRC が止まるので、`make route` で作り直す。
 
+### 作り直しと git の差分
+
+中身が同じなら、作り直しても git に差分が出ないようにしてある。
+
+- 生成したテキスト（回路図・基板・`.kicad_pro`・CSV・SVG）は LF で書く。
+- ガーバー・ドリル・回路図の PDF の作成日時は 2000-01-01 に固定する。zip の中のファイルの日時も同じ。
+- 基板の UUID は乱数の種を固定して作る（`gen_pcb.py`・`route.py`）。KiCad は部品の中の線などを UUID の順に
+  並べて保存するので、並び順も毎回同じになる。
+- 3D 外観（`fab/*-3d*.png`）は描くたびに画素が少し変わる（高品質の描画の乱数）。描いた画像に入力のハッシュを
+  書き込み、入力が変わったときだけ描き直す。
+  - 基板ごとの画像の入力は、基板・`.kicad_pro`・`acmon.3dshapes/`・kicad-cli の版。
+  - 組立の画像の入力は、両基板とそれぞれの 3D モデル、`assembly.py`・`pcb_layout_pwr.py`・`sexpr.py`。
+  - 描き直したいときは PNG を消す。
+- HAT の自動配線（`make route-hat`）は、Freerouting の結果そのものが実行ごとに変わり得るので、差分が出る。
+
 ### 配置の評価と探索
 
 `tools/place_search.py` は、KiCad で基板を作らずに配置を評価する（1 回 10 ms 前後）。

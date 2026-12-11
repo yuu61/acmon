@@ -16,6 +16,9 @@
   <基板>-3d-bottom.png 3D 外観（裏面）
   <基板>-layout-top.svg    表面の配線図（銅箔・シルク・レジスト開口）
   <基板>-layout-bottom.svg 裏面の配線図（裏から見た向きなので左右反転）
+3D 外観は、基板・プロジェクトの設定・3D モデル・kicad-cli の版が前に描いたときと
+同じなら描き直さない（描くたびに画素が少し変わるため。入力のハッシュを PNG に書き込んで
+比べる）。
 CPL の回転角は KiCad の値に domain.fabrication.ROTATION_OFFSETS の補正を足したもの。
 補正は資料間で食い違うため、JLC の発注画面のプレビューでピン 1 位置を確認すること
 （確認表は docs/製造と組立.md）。
@@ -48,10 +51,14 @@ def export(board: project.Board) -> None:
     full = fabrication.full_bom(comps)
     fab_csv.write_full_bom(board.fab_file("-bom-full.csv"), full)
     kicad_fab.schematic_pdf(board.sch, board.fab_file("-sch.pdf"))
-    pics = kicad_fab.images(board.pcb, project.FAB, board.project)
+    # 3D 外観を決める、基板のほかのファイル（入力が変わらなければ描き直さない）
+    inputs = [board.pcb.with_suffix(".kicad_pro"), board.models]
+    pics, redrawn = kicad_fab.images(board.pcb, project.FAB, board.project, inputs)
     print(f"{zip_path.name}: {len(gerbers)} files: {', '.join(gerbers)}")
     print(f"JLC 実装 {len(cpl)} 点の BOM/CPL を出力 -> {project.FAB}")
     print(f"画像 {len(pics)} 枚: {', '.join(p.name for p in pics)}")
+    names = ", ".join(p.name for p in redrawn) or "なし（入力が同じ）"
+    print(f"3D 外観の描き直し: {names}")
 
 
 def main() -> int:

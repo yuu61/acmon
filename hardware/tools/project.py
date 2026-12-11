@@ -54,6 +54,11 @@ class Board:
         return ROOT / self.project
 
     @property
+    def models(self) -> Path:
+        """プロジェクトの 3D モデルのフォルダ（基板が ${KIPRJMOD} で参照する）。"""
+        return self.directory / "acmon.3dshapes"
+
+    @property
     def sch(self) -> Path:
         """回路図。"""
         return self.directory / f"{self.project}.kicad_sch"

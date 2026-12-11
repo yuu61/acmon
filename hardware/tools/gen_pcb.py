@@ -64,6 +64,10 @@ FRAME_EDGE = 0.3  # 基板端との距離 mm（trim_edge_silk と同じ）
 # 部品の参照 → (部品, 引いた囲みの線)
 Frames = dict[str, tuple[pcbnew.FOOTPRINT, list[pcbnew.PCB_SHAPE]]]
 
+# 新しく作る要素の UUID の乱数の種。KiCad は部品の中の線などを UUID の順に並べて保存する
+# ので、固定しないと同じ基板でも UUID と並び順の差分が出る（route.py は別の種を使う）
+UUID_SEED = 1
+
 
 def pt(x: float, y: float) -> pcbnew.VECTOR2I:
     """Mm 座標を KiCad の内部単位の点にする。"""
@@ -598,7 +602,18 @@ def patch_project() -> None:
     d = json.loads(pro.read_text(encoding="utf-8"))
     ds = d.setdefault("board", {}).setdefault("design_settings", {})
     ds.setdefault("rule_severities", {}).update(RULE_SEVERITIES)
-    pro.write_text(json.dumps(d, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    text = json.dumps(d, indent=2, ensure_ascii=False) + "\n"
+    pro.write_text(text, encoding="utf-8", newline="\n")
+
+
+def save(board: pcbnew.BOARD) -> None:
+    """基板を保存し、改行を git と同じ LF にそろえる。
+
+    pcbnew は Windows では CRLF で書き、CRLF のままだと中身が同じでも git status に
+    変更として出る。
+    """
+    pcbnew.SaveBoard(str(PCB), board)
+    PCB.write_bytes(PCB.read_bytes().replace(b"\r\n", b"\n"))
 
 
 def tracks(board: pcbnew.BOARD) -> list[pcbnew.PCB_TRACK]:
@@ -611,8 +626,9 @@ def tracks(board: pcbnew.BOARD) -> list[pcbnew.PCB_TRACK]:
 
 def main() -> int:
     """基板を生成して保存する。"""
+    pcbnew.KIID.SeedGenerator(UUID_SEED)
     board = build()
-    pcbnew.SaveBoard(str(PCB), board)
+    save(board)
     patch_project()
     print(f"wrote {PCB}")
     return 0

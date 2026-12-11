@@ -21,8 +21,9 @@ FULL_BOM_FIELDS = ("Assembly", "LCSC", "MPN", "Description")
 
 
 def _write(path: Path, header: list[str], rows: Iterable[list[str]]) -> None:
+    # 改行は git と同じ LF（csv の既定の CRLF だと、中身が同じでも git status に出る）
     with path.open("w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f)
+        w = csv.writer(f, lineterminator="\n")
         w.writerow(header)
         w.writerows(rows)
 

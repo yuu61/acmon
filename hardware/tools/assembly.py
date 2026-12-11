@@ -25,6 +25,7 @@ acmon-hat/acmon.3dshapes/ に置く。HAT の基板データの J3 はこのモ�
   fab/acmon-asm-3d.png        完成予想（左手前の斜め上から）
   fab/acmon-asm-3d-right.png  完成予想（右手前から）
   fab/acmon-asm-3d-front.png  正面（各段の高さ）
+                              （画像は RENDER_INPUTS が前と同じなら描き直さない）
   build/asm/acmon-asm.kicad_pcb  組立データ。KiCad で開いて 3D ビューア（Alt+3）で回せる
   build/asm/acmon-asm.step       組立の STEP（原点は H1 の中心、z = 0 は電源基板の裏面）
   acmon-hat/acmon.3dshapes/PinHeader_1x03_P2.54mm_Pin2Removed_{body,pin}.step
@@ -39,11 +40,13 @@ import shutil
 import sys
 import uuid
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import kcli
 import project
 import sexpr
+from infrastructure import kicad_fab
 from pcb_layout_pwr import (
     BODY_MODELS,
     HAT_GAP,
@@ -56,7 +59,6 @@ from pcb_layout_pwr import (
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-    from pathlib import Path
 
 HAT, PWR = project.BOARDS["hat"], project.BOARDS["pwr"]
 BUILD = project.BUILD / "asm"
@@ -155,6 +157,19 @@ RENDERS = {
     "3d-right": [*OBLIQUE, "--rotate", "-58,0,-35"],
     "3d-front": ["-w", "1600", "-h", "700", "--side", "front"],
 }
+# 組立の画像を決める元のファイル。これが前に描いたときと同じなら描き直さない。組立の
+# .kicad_pcb（リポジトリの絶対パスを含む）と STEP（中の並びが毎回変わる）は毎回作り直す
+# 中間ファイルなので、それを作る基板・3D モデル・このスクリプトと寸法の定義で比べる
+RENDER_INPUTS = [
+    HAT_PCB,
+    HAT_PCB.with_suffix(".kicad_pro"),
+    HAT.models,
+    PWR_PCB,
+    PWR_PCB.with_suffix(".kicad_pro"),
+    PWR.models,
+    *(Path(__file__).with_name(f) for f in ("assembly.py", "pcb_layout_pwr.py")),
+    Path(sexpr.__file__),
+]
 
 Point = tuple[float, float]
 # 座標が一致したとみなす距離（mm）
@@ -162,6 +177,11 @@ EPS = 1e-3
 Color = tuple[float, float, float]
 _COLOUR = re.compile(r"COLOUR_RGB\('([^']*)',([^)]*)\)")
 _STAMP = re.compile(r"(FILE_NAME\('[^']*',\s*)'[^']*'")
+# 物体ごとの色の指定（表示の文脈 #M と、色を付ける物体 #K の組）
+_STYLE = re.compile(
+    r"(MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION\('',\(#\d+\)\s*,)"
+    r"(#\d+)(\);\s*#\d+ = STYLED_ITEM\('color',\(#\d+\),)(#\d+)(\);)"
+)
 
 
 @dataclass
@@ -346,8 +366,30 @@ def box_step(box: Box, out: Path | None = None, origin: str = ORIGIN_ARG) -> Pat
     return step
 
 
+def _sort_styles(text: str) -> str:
+    """1 色の STEP の、色の指定と物体の組を番号の順に並べ直す。
+
+    物体が複数あると、kicad-cli は色の指定と物体の組を書き出すたびに違う順に書く。
+    色が 1 つなら組を入れ替えても形と色は同じなので、並べ直して中身を毎回同じにする。
+    """
+    if len({m.group(2) for m in _COLOUR.finditer(text)}) != 1:
+        msg = "色が 1 つでない STEP の色の指定は並べ直せない"
+        raise SystemExit(msg)
+    pairs = sorted(
+        ((m.group(2), m.group(4)) for m in _STYLE.finditer(text)),
+        key=lambda p: (int(p[0][1:]), int(p[1][1:])),
+    )
+    it = iter(pairs)
+
+    def sub(m: re.Match[str]) -> str:
+        context, item = next(it)
+        return f"{m.group(1)}{context}{m.group(3)}{item}{m.group(5)}"
+
+    return _STYLE.sub(sub, text)
+
+
 def component_steps(boxes: list[Box], model_dir: Path) -> list[Path]:
-    """部品の原点を基準に STEP を書き出し、タイムスタンプを固定する。"""
+    """部品の原点を基準に STEP を書き出し、タイムスタンプと色の指定の順を固定する。"""
     model_dir.mkdir(exist_ok=True)
     out = []
     for box in boxes:
@@ -357,6 +399,7 @@ def component_steps(boxes: list[Box], model_dir: Path) -> list[Path]:
         if n != 1:
             msg = f"{step.name} に FILE_NAME の作成日時が無い"
             raise SystemExit(msg)
+        text = _sort_styles(text)
         step.write_text(text, encoding="utf-8", newline="\n")
         out.append(step)
     return out
@@ -560,14 +603,17 @@ def main() -> int:
     kcli.run("pcb", "export", "step", *args)
     FAB.mkdir(exist_ok=True)
     pics = []
+    redrawn = []
     for name, view in RENDERS.items():
         path = FAB / f"{NAME}-{name}.png"
-        kcli.run("pcb", "render", "-o", str(path), *RENDER_COMMON, *view, str(pcb))
+        if kicad_fab.render(pcb, path, [*RENDER_COMMON, *view], RENDER_INPUTS):
+            redrawn.append(path)
         pics.append(path)
     size = step.stat().st_size / 1e6
     print(f"組立データ: {pcb}")
     print(f"STEP: {step}（{size:.1f} MB）")
     print(f"画像 {len(pics)} 枚: {', '.join(p.name for p in pics)}")
+    print(f"描き直し: {', '.join(p.name for p in redrawn) or 'なし（入力が同じ）'}")
     print(f"基板用 STEP モデル {len(models)} 点を生成")
     return 0
 

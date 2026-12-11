@@ -32,6 +32,11 @@ DSN = BOARD.build_file(".dsn")
 SES = BOARD.build_file(".ses")
 JAR = Path(os.environ.get("FREEROUTING_JAR", BUILD / "freerouting.jar"))
 
+# 新しく作る配線・ビア・ベタの UUID の乱数の種（gen_pcb.UUID_SEED と工程ごとに別の値。
+# 同じ種だと前の工程が作った UUID と同じ列が出て重なる）
+ROUTE_UUID_SEED = 2
+FINISH_UUID_SEED = 3
+
 STITCH_PITCH = 3.0  # スティッチングビアの格子間隔 mm
 STITCH_MARGIN = 2.0  # 格子の始点（基板端から）mm
 STITCH_EDGE = 1.5  # ビア中心と基板端の最小距離 mm
@@ -138,12 +143,13 @@ def freeroute(passes: int) -> None:
 
 def route(passes: int) -> None:
     """基板を DSN に書き出して自動配線し、結果を取り込んで保存する。"""
+    pcbnew.KIID.SeedGenerator(ROUTE_UUID_SEED)
     board = pcbnew.LoadBoard(str(PCB))
     runs = plan_preroutes(board)
     strip_board(board)
     print(f"fixed: {preroute(board, runs)} segments")
     if not LAYOUT.autoroute:
-        pcbnew.SaveBoard(str(PCB), board)
+        gen_pcb.save(board)
         return
     BUILD.mkdir(exist_ok=True)
     if SES.exists():
@@ -155,7 +161,7 @@ def route(passes: int) -> None:
     if not pcbnew.ImportSpecctraSES(board, str(SES)):
         msg = "SES import failed"
         raise RuntimeError(msg)
-    pcbnew.SaveBoard(str(PCB), board)
+    gen_pcb.save(board)
 
 
 @dataclass
@@ -237,13 +243,14 @@ def stitch_vias(board: pcbnew.BOARD) -> int:
 
 def finish() -> int:
     """ベタを追加・充填し、スティッチングビアを打って保存する。"""
+    pcbnew.KIID.SeedGenerator(FINISH_UUID_SEED)
     board = pcbnew.LoadBoard(str(PCB))
     gen_pcb.zones(board)
     filler = pcbnew.ZONE_FILLER(board)
     filler.Fill(board.Zones())
     print(f"stitching vias: {stitch_vias(board)}")
     filler.Fill(board.Zones())
-    pcbnew.SaveBoard(str(PCB), board)
+    gen_pcb.save(board)
     gen_pcb.patch_project()
     items = gen_pcb.tracks(board)
     n_tr = sum(1 for t in items if t.GetClass() == "PCB_TRACK")

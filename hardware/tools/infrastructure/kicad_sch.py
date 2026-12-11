@@ -532,4 +532,6 @@ def build(design: Design, project: str, library: SymbolLibrary) -> list[sexpr.No
 def write(path: Path, tree: list[sexpr.Node]) -> None:
     """回路図の S 式をファイルに書く。"""
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(sexpr.dumps(tree) + "\n", encoding="utf-8")
+    # 改行は git と同じ LF（Windows の既定の CRLF だと、中身が同じでも git status に
+    # 出る）
+    path.write_text(sexpr.dumps(tree) + "\n", encoding="utf-8", newline="\n")
