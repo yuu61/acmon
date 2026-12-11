@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping, Sequence
+    from collections.abc import Iterable, Iterator, Mapping, Sequence
     from collections.abc import Set as AbstractSet
 
 Point = tuple[float, float]
@@ -200,6 +200,7 @@ REF_VERTICAL_COST = 0.6  # 縦書きにする場合の減点
 REF_HIDDEN_COST = 4  # 他部品の下に隠れる場合の減点
 # 自部品より他部品のコートヤードに近い（どの部品の文字か紛らわしい）場合の減点
 REF_AMBIGUOUS_COST = 2
+REF_FRAME_COST = 3  # ほかの部品の囲みの線 1 本を切って置く場合の減点
 
 RefSpot = tuple[float, float, int, Rect]  # 中心 x, y, 角度, 文字の矩形
 
@@ -227,31 +228,45 @@ def ref_candidates(court: Rect, tw: float, th: float) -> Iterator[RefSpot]:
 
 @dataclass
 class RefObstacles:
-    """リファレンスを置けない領域（hard）と、置くと部品に隠れる領域（soft）。
+    """リファレンスを置ける範囲（board）と、置けない・置くと隠れる領域。
 
     hard はパッド・シルク図形・基板の文字・置いたリファレンス、soft は参照記号と
-    他部品のコートヤード（実装後に隠れる）。
+    他部品のコートヤード（実装後に隠れる）、frames は部品の囲みの線（持ち主の参照と
+    矩形）。
     """
 
+    board: Outline
     hard: list[Rect] = field(default_factory=list)
     soft: list[tuple[str, Rect]] = field(default_factory=list)
+    frames: list[tuple[str, Rect]] = field(default_factory=list)
 
 
 def best_ref_spot(
-    ref: str, court: Rect, text: tuple[float, float], obs: RefObstacles, board: Outline
+    ref: str,
+    court: Rect,
+    text: tuple[float, float],
+    obs: RefObstacles,
+    *,
+    cut_frames: bool = False,
 ) -> RefSpot | None:
     """重なり禁止領域を避け、部品に近く隠れにくい候補を選ぶ（同点なら先の候補）。
 
-    court は部品のコートヤード、text は文字の幅・高さ。置ける候補が無ければ None。
+    court は部品のコートヤード、text は文字の幅・高さ。囲みの線は避けるが、cut_frames
+    なら、ほかの部品の囲みに掛かる候補も減点して選ぶ（呼び出し側が掛かった線を切る）。
+    置ける候補が無ければ None。
     """
     cx, cy = (court[0] + court[2]) / 2, (court[1] + court[3]) / 2
     best = None
     for x, y, ang, r in ref_candidates(court, *text):
-        if not board.contains_rect(r, REF_EDGE) or any(
+        if not obs.board.contains_rect(r, REF_EDGE) or any(
             overlaps(r, o) for o in obs.hard
         ):
             continue
+        crossed = [n for n, o in obs.frames if overlaps(r, o)]
+        if crossed and (not cut_frames or ref in crossed):
+            continue
         cost = abs(x - cx) + abs(y - cy) + (REF_VERTICAL_COST if ang else 0)
+        cost += REF_FRAME_COST * len(crossed)
         cost += sum(REF_HIDDEN_COST for n, o in obs.soft if n != ref and overlaps(r, o))
         own = rect_dist(x, y, court)
         if any(n != ref and rect_dist(x, y, o) < own for n, o in obs.soft):
@@ -259,6 +274,123 @@ def best_ref_spot(
         if best is None or cost < best[0]:
             best = (cost, x, y, ang, r)
     return None if best is None else best[1:]
+
+
+# ---------------------------------------------------------------- 部品の囲み
+def bounds(rects: Iterable[Rect]) -> Rect | None:
+    """矩形の並びを囲む矩形（並びが空なら None）。"""
+    rs = list(rects)
+    if not rs:
+        return None
+    return (
+        min(r[0] for r in rs),
+        min(r[1] for r in rs),
+        max(r[2] for r in rs),
+        max(r[3] for r in rs),
+    )
+
+
+_EPS = 1e-6  # 座標が等しいとみなす差 mm
+FRAME_COVER = 0.4  # 辺の長さのこの割合以上を線が覆えば、その辺は囲まれている
+
+
+def _covered(spans: Iterable[tuple[float, float]], a: float, b: float) -> float:
+    """区間 [a, b] のうち spans（重なってよい）が覆う長さの割合。"""
+    clipped = sorted((max(s, a), min(e, b)) for s, e in spans if s < b and a < e)
+    total, end = 0.0, a
+    for s, e in clipped:
+        total += max(0.0, e - max(s, end))
+        end = max(end, e)
+    return total / (b - a) if b > a else 1.0
+
+
+def silk_encloses(
+    pads: Rect,
+    lines: Sequence[tuple[Point, Point]],
+    circles: Sequence[tuple[Point, float]],
+) -> bool:
+    """ライブラリのシルクがパッドを囲んでいるか（囲みを足さなくてよいか）。
+
+    pads はパッド全体の矩形、lines はシルクの線分、circles は円（中心, 半径）。外接する
+    矩形がパッドをすべて含む円（丸いパッドを囲む円）があるか、パッドの外側で上下左右の
+    各辺に平行な線がその辺の長さの FRAME_COVER 以上を覆っていれば、囲んでいるとみなす
+    （1 番ピンの角を空けたピンヘッダの枠は 1 辺が半分ほど）。斜めの線は数えない。
+    """
+    x0, y0, x1, y1 = pads
+    for (cx, cy), r in circles:
+        if cx - r <= x0 and cy - r <= y0 and x1 <= cx + r and y1 <= cy + r:
+            return True
+    eps = _EPS
+    horizontal = [
+        (min(a[0], b[0]), max(a[0], b[0]), a[1])
+        for a, b in lines
+        if abs(a[1] - b[1]) < eps
+    ]
+    vertical = [
+        (min(a[1], b[1]), max(a[1], b[1]), a[0])
+        for a, b in lines
+        if abs(a[0] - b[0]) < eps
+    ]
+    sides = (
+        _covered(((s, e) for s, e, y in horizontal if y <= y0 + eps), x0, x1),
+        _covered(((s, e) for s, e, y in horizontal if y >= y1 - eps), x0, x1),
+        _covered(((s, e) for s, e, x in vertical if x <= x0 + eps), y0, y1),
+        _covered(((s, e) for s, e, x in vertical if x >= x1 - eps), y0, y1),
+    )
+    return all(c >= FRAME_COVER for c in sides)
+
+
+def _free_spans(
+    a: float, b: float, blocked: Sequence[tuple[float, float]]
+) -> list[tuple[float, float]]:
+    """区間 [a, b] から、始点の順に並べた blocked の区間を除いた残り。"""
+    spans = []
+    pos = a
+    for s, e in blocked:
+        if s > pos:
+            spans.append((pos, min(s, b)))
+        pos = max(pos, e)
+        if pos >= b:
+            break
+    if pos < b:
+        spans.append((pos, b))
+    return [(s, e) for s, e in spans if e > s]
+
+
+def cut_segment(
+    a: Point, c: Point, keepouts: Sequence[Rect], min_len: float
+) -> list[tuple[Point, Point]]:
+    """水平か垂直の線分 a-c（a が左か上）から、keepouts にかかる部分を除いた線分。
+
+    keepouts は線の中心が入ってはいけない領域（障害物を、空ける隙間と線幅の半分だけ
+    広げたもの）。min_len より短い切れ端は捨てる。
+    """
+    if abs(a[1] - c[1]) < _EPS:
+        y = a[1]
+        blocked = sorted((k[0], k[2]) for k in keepouts if k[1] < y < k[3])
+        spans = _free_spans(a[0], c[0], blocked)
+        return [((s, y), (e, y)) for s, e in spans if e - s >= min_len]
+    x = a[0]
+    blocked = sorted((k[1], k[3]) for k in keepouts if k[0] < x < k[2])
+    spans = _free_spans(a[1], c[1], blocked)
+    return [((x, s), (x, e)) for s, e in spans if e - s >= min_len]
+
+
+def frame_segments(
+    frame: Rect, keepouts: Sequence[Rect], min_len: float
+) -> list[tuple[Point, Point]]:
+    """矩形 frame の 4 辺（線の中心）から keepouts にかかる部分を除いた線分。
+
+    切り方は cut_segment と同じ。上・右・下・左の辺の順に並べ、各線分は左か上から引く。
+    """
+    x0, y0, x1, y1 = frame
+    edges = (
+        ((x0, y0), (x1, y0)),
+        ((x1, y0), (x1, y1)),
+        ((x0, y1), (x1, y1)),
+        ((x0, y0), (x0, y1)),
+    )
+    return [seg for a, c in edges for seg in cut_segment(a, c, keepouts, min_len)]
 
 
 # ---------------------------------------------------------------- 配置

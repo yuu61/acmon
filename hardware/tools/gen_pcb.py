@@ -25,8 +25,13 @@ from domain.layout import (
     RefObstacles,
     RefSpot,
     best_ref_spot,
+    bounds,
     centered,
+    cut_segment,
+    frame_segments,
     grow,
+    overlaps,
+    silk_encloses,
 )
 from infrastructure import kicad_netlist
 
@@ -48,6 +53,17 @@ FIELDS = ("LCSC", "MPN", "Assembly", "Description", "Datasheet")
 
 REF_SIZE = 0.8  # リファレンス文字高さ mm（JLCPCB の推奨下限）
 REF_THICK = 0.15
+
+# 部品の囲み（ライブラリのシルクがパッドを囲んでいない部品に引く線）
+FRAME_WIDTH = 0.15  # 線幅 mm（リファレンスの線幅と同じ）
+# パッドとの隙間 mm。線の外側の縁が、パッドから 0.25 mm 外のコートヤードに収まる
+FRAME_PAD_GAP = 0.1
+FRAME_SILK_GAP = 0.1  # ほかの部品のシルク・基板の文字・リファレンスとの隙間 mm
+FRAME_MIN_LEN = 0.3  # これより短い切れ端は引かない mm
+FRAME_EDGE = 0.3  # 基板端との距離 mm（trim_edge_silk と同じ）
+
+# 部品の参照 → (部品, 引いた囲みの線)
+Frames = dict[str, tuple[pcbnew.FOOTPRINT, list[pcbnew.PCB_SHAPE]]]
 
 
 def pt(x: float, y: float) -> pcbnew.VECTOR2I:
@@ -146,12 +162,24 @@ def silk(board: pcbnew.BOARD) -> None:
         board.Add(t)
 
 
-def _ref_obstacles(board: pcbnew.BOARD) -> RefObstacles:
+def _frame_rects(frames: Frames) -> list[tuple[str, Rect]]:
+    """表面の囲みの線の矩形（リファレンスとの余白を含む）と持ち主。"""
+    return [
+        (ref, box(s.GetBoundingBox(), FRAME_SILK_GAP))
+        for ref, (_, shapes) in frames.items()
+        for s in shapes
+        if s.GetLayer() == pcbnew.F_SilkS
+    ]
+
+
+def _ref_obstacles(board: pcbnew.BOARD, frames: Frames) -> RefObstacles:
     """リファレンスを置けない領域と、置くと部品に隠れる領域。
 
     前者はパッド・シルク図形・基板の文字、後者は他部品のコートヤード（実装後に隠れる）。
+    部品の囲みの線は別に持つ（置き場所が無いときは切って置くため）。
     """
-    obs = RefObstacles()
+    obs = RefObstacles(board=LAYOUT.outline, frames=_frame_rects(frames))
+    drawn = {s.m_Uuid.AsString() for _, shapes in frames.values() for s in shapes}
     for fp in board.GetFootprints():
         obs.hard.extend(box(pad.GetBoundingBox(), 0.2) for pad in fp.Pads())
         if fp.GetReference() in LAYOUT.bottom:
@@ -159,7 +187,9 @@ def _ref_obstacles(board: pcbnew.BOARD) -> RefObstacles:
         obs.hard.extend(
             box(g.GetBoundingBox(), 0.15)
             for g in fp.GraphicalItems()
-            if g.GetLayer() == pcbnew.F_SilkS and g.GetClass() != "PCB_FIELD"
+            if g.GetLayer() == pcbnew.F_SilkS
+            and g.GetClass() != "PCB_FIELD"
+            and g.m_Uuid.AsString() not in drawn
         )
         court = box(fp.GetCourtyard(pcbnew.F_CrtYd).BBox())
         obs.soft.append((fp.GetReference(), court))
@@ -171,12 +201,14 @@ def _ref_obstacles(board: pcbnew.BOARD) -> RefObstacles:
     return obs
 
 
-def _best_ref_spot(fp: pcbnew.FOOTPRINT, obs: RefObstacles) -> RefSpot | None:
+def _best_ref_spot(
+    fp: pcbnew.FOOTPRINT, obs: RefObstacles, *, cut_frames: bool = False
+) -> RefSpot | None:
     """部品に近く隠れにくい置き場所（domain.layout.best_ref_spot）。"""
     tb = box(fp.Reference().GetBoundingBox())
     court = box(fp.GetCourtyard(pcbnew.F_CrtYd).BBox())
     text = (tb[2] - tb[0], tb[3] - tb[1])
-    return best_ref_spot(fp.GetReference(), court, text, obs, LAYOUT.outline)
+    return best_ref_spot(fp.GetReference(), court, text, obs, cut_frames=cut_frames)
 
 
 def _fixed_ref_spot(
@@ -193,32 +225,64 @@ def _fixed_ref_spot(
     return x, y, ang, centered(x, y, w, h)
 
 
-def place_refs(board: pcbnew.BOARD) -> list[str]:
+def _style_ref(fp: pcbnew.FOOTPRINT) -> None:
+    """表面の部品のリファレンスの書式をそろえ、部品の中心に角度 0 で置く。"""
+    ref = fp.Reference()
+    ref.SetLayer(pcbnew.F_SilkS)
+    ref.SetTextSize(pcbnew.VECTOR2I(MM(REF_SIZE), MM(REF_SIZE)))
+    ref.SetTextThickness(MM(REF_THICK))
+    ref.SetHorizJustify(pcbnew.GR_TEXT_H_ALIGN_CENTER)
+    ref.SetVertJustify(pcbnew.GR_TEXT_V_ALIGN_CENTER)
+    # ライブラリ既定が off の部品もあるので明示する
+    set_flag(ref.SetKeepUpright, value=True)
+    ref.SetTextAngleDegrees(0)
+    ref.SetPosition(fp.GetPosition())
+
+
+def _cut_frames(frames: Frames, r: Rect) -> None:
+    """リファレンスの矩形 r に掛かる囲みの線を切り欠く。"""
+    keep = [grow(r, FRAME_SILK_GAP + FRAME_WIDTH / 2)]
+    for fp, shapes in frames.values():
+        kept = []
+        for s in shapes:
+            if not overlaps(box(s.GetBoundingBox()), keep[0]):
+                kept.append(s)
+                continue
+            a, c = _mm_point(s.GetStart()), _mm_point(s.GetEnd())
+            fp.Remove(s)
+            kept += [
+                _frame_line(fp, s.GetLayer(), p, q)
+                for p, q in cut_segment(a, c, keep, FRAME_MIN_LEN)
+            ]
+        shapes[:] = kept
+
+
+def place_refs(board: pcbnew.BOARD, frames: Frames) -> tuple[list[str], list[str]]:
     """部品リファレンスをパッド・他のシルク・基板端に重ならない位置へ置く（貪欲法）。
 
     配置データの ref_pos にある部品は、その位置に置く（先に置き、ほかの部品が避ける）。
-    戻り値は置き場所が見つからず非表示にした部品。
+    部品の囲みも避けるが、置き場所が無ければ、ほかの部品の囲みを切って置く。
+    戻り値は、囲みを切って置いた部品と、置き場所が見つからず非表示にした部品。
     """
-    obs = _ref_obstacles(board)
+    obs = _ref_obstacles(board, frames)
     fixed = LAYOUT.ref_pos
     fps = [f for f in board.GetFootprints() if f.GetReference() not in LAYOUT.bottom]
     refs = sorted(fps, key=lambda f: (f.GetReference() not in fixed, f.GetReference()))
-    hidden = []
+    cut: list[str] = []
+    hidden: list[str] = []
     for fp in refs:
         ref = fp.Reference()
         if is_mounting_hole(fp.GetReference()):  # 取付穴にリファレンスは要らない
             set_flag(ref.SetVisible, value=False)
             continue
-        ref.SetLayer(pcbnew.F_SilkS)
-        ref.SetTextSize(pcbnew.VECTOR2I(MM(REF_SIZE), MM(REF_SIZE)))
-        ref.SetTextThickness(MM(REF_THICK))
-        ref.SetHorizJustify(pcbnew.GR_TEXT_H_ALIGN_CENTER)
-        ref.SetVertJustify(pcbnew.GR_TEXT_V_ALIGN_CENTER)
-        # ライブラリ既定が off の部品もあるので明示する
-        set_flag(ref.SetKeepUpright, value=True)
-        ref.SetTextAngleDegrees(0)
-        ref.SetPosition(fp.GetPosition())
+        _style_ref(fp)
         spot = _fixed_ref_spot(fp, fixed) or _best_ref_spot(fp, obs)
+        if spot is None:
+            spot = _best_ref_spot(fp, obs, cut_frames=True)
+            if spot is not None:
+                _cut_frames(frames, spot[3])
+                obs.frames = _frame_rects(frames)
+                cut.append(fp.GetReference())
         if spot is None:
             set_flag(ref.SetVisible, value=False)
             hidden.append(fp.GetReference())
@@ -227,7 +291,7 @@ def place_refs(board: pcbnew.BOARD) -> list[str]:
         ref.SetTextAngleDegrees(ang)
         ref.SetPosition(pt(x, y))
         obs.hard.append(grow(r, REF_GAP))
-    return hidden
+    return cut, hidden
 
 
 def trim_edge_silk(board: pcbnew.BOARD) -> None:
@@ -239,6 +303,150 @@ def trim_edge_silk(board: pcbnew.BOARD) -> None:
                 continue
             if not LAYOUT.outline.contains_rect(box(g.GetBoundingBox()), 0.3):
                 fp.Remove(g)
+
+
+def _layers(fp: pcbnew.FOOTPRINT) -> tuple[int, int]:
+    """部品の実装面のシルクと Fab の層。"""
+    if fp.IsFlipped():
+        return pcbnew.B_SilkS, pcbnew.B_Fab
+    return pcbnew.F_SilkS, pcbnew.F_Fab
+
+
+def _drawn(fp: pcbnew.FOOTPRINT, layer: int) -> list[Rect]:
+    """部品の、その層の図形（文字を除く）の矩形。"""
+    return [
+        box(g.GetBoundingBox())
+        for g in fp.GraphicalItems()
+        if g.GetLayer() == layer and g.GetClass() == "PCB_SHAPE"
+    ]
+
+
+def _mm_point(v: pcbnew.VECTOR2I) -> tuple[float, float]:
+    """KiCad の内部単位の点を mm の座標にする。"""
+    return pcbnew.ToMM(v.x), pcbnew.ToMM(v.y)
+
+
+def _needs_frame(fp: pcbnew.FOOTPRINT) -> bool:
+    """ライブラリのシルクがパッドを囲んでいない表面実装の部品か。
+
+    スルーホールの部品（コネクタ・トランス・ヒューズホルダーなど）は、ライブラリの
+    外形の線が部品の形を表すので、そのまま残す。
+    """
+    smd = all(p.GetAttribute() == pcbnew.PAD_ATTRIB_SMD for p in fp.Pads())
+    pads = bounds(box(p.GetBoundingBox()) for p in fp.Pads())
+    if not smd or is_mounting_hole(fp.GetReference()) or pads is None:
+        return False
+    lines = []
+    circles = []
+    for g in fp.GraphicalItems():
+        if g.GetLayer() != _layers(fp)[0] or g.GetClass() != "PCB_SHAPE":
+            continue
+        shape = g.GetShape()
+        if shape == pcbnew.SHAPE_T_SEGMENT:
+            lines.append((_mm_point(g.GetStart()), _mm_point(g.GetEnd())))
+        elif shape == pcbnew.SHAPE_T_RECTANGLE:
+            (ax, ay), (bx, by) = _mm_point(g.GetStart()), _mm_point(g.GetEnd())
+            corners = [(ax, ay), (bx, ay), (bx, by), (ax, by)]
+            lines += list(zip(corners, corners[1:] + corners[:1], strict=True))
+        elif shape == pcbnew.SHAPE_T_CIRCLE:
+            circles.append((_mm_point(g.GetCenter()), pcbnew.ToMM(g.GetRadius())))
+    return not silk_encloses(pads, lines, circles)
+
+
+def _frame_keepouts(board: pcbnew.BOARD, layer: int) -> list[tuple[str, Rect]]:
+    """囲みの線の中心が入ってはいけない領域と、その持ち主（部品の参照、全体なら ""）。
+
+    マスクの開いたパッド、ほかの部品のシルク、基板の文字・図形、裏面の部品と位置を
+    決めたリファレンス（ほかの表面のリファレンスは後から囲みを避けて置く）。
+    """
+    mask = pcbnew.F_Mask if layer == pcbnew.F_SilkS else pcbnew.B_Mask
+    pad_m = FRAME_PAD_GAP + FRAME_WIDTH / 2
+    silk_m = FRAME_SILK_GAP + FRAME_WIDTH / 2
+    out: list[tuple[str, Rect]] = []
+    for fp in board.GetFootprints():
+        ref = fp.GetReference()
+        out += [
+            (ref, box(p.GetBoundingBox(), pad_m))
+            for p in fp.Pads()
+            if p.IsOnLayer(mask)
+        ]
+        out += [(ref, grow(r, silk_m)) for r in _drawn(fp, layer)]
+        text = fp.Reference()
+        if ref in LAYOUT.bottom and text.IsVisible() and text.GetLayer() == layer:
+            out.append(("", box(text.GetBoundingBox(), silk_m)))
+        if layer == pcbnew.F_SilkS and ref in LAYOUT.ref_pos:
+            _style_ref(fp)
+            spot = _fixed_ref_spot(fp, LAYOUT.ref_pos)
+            if spot is not None:
+                out.append(("", grow(spot[3], silk_m)))
+    out += [
+        ("", box(d.GetBoundingBox(), silk_m))
+        for d in board.GetDrawings()
+        if d.GetLayer() == layer
+    ]
+    return out
+
+
+def _frame_line(
+    fp: pcbnew.FOOTPRINT, layer: int, a: tuple[float, float], c: tuple[float, float]
+) -> pcbnew.PCB_SHAPE:
+    """部品に囲みの線を 1 本足す。"""
+    seg = pcbnew.PCB_SHAPE(fp)
+    seg.SetShape(pcbnew.SHAPE_T_SEGMENT)
+    seg.SetLayer(layer)
+    seg.SetWidth(MM(FRAME_WIDTH))
+    seg.SetStart(pt(*a))
+    seg.SetEnd(pt(*c))
+    fp.Add(seg)
+    return seg
+
+
+def frame_parts(board: pcbnew.BOARD) -> Frames:
+    """ライブラリのシルクがパッドを囲んでいない表面実装の部品に、パッドと本体を囲む線を引く。
+
+    ライブラリの線（端子の間の短い線など）は消し、1 番ピンの印（塗りつぶしの多角形）は
+    残す。囲みはパッド・ほかの部品のシルク・基板の文字と基板端を避けて切り欠く
+    （大きい部品から引き、後の部品は先に引いた囲みも避ける）。戻り値は部品ごとの線。
+    """
+    targets = [fp for fp in board.GetFootprints() if _needs_frame(fp)]
+    for fp in targets:
+        silk = _layers(fp)[0]
+        for g in list(fp.GraphicalItems()):
+            is_line = (
+                g.GetClass() == "PCB_SHAPE" and g.GetShape() != pcbnew.SHAPE_T_POLY
+            )
+            if g.GetLayer() == silk and is_line:
+                fp.Remove(g)
+    keepouts = {
+        layer: _frame_keepouts(board, layer)
+        for layer in (pcbnew.F_SilkS, pcbnew.B_SilkS)
+    }
+    half = FRAME_WIDTH / 2
+    plans = []
+    for fp in targets:
+        part = bounds(
+            [box(p.GetBoundingBox()) for p in fp.Pads()] + _drawn(fp, _layers(fp)[1])
+        )
+        if part is not None:
+            plans.append((fp, grow(part, FRAME_PAD_GAP + half)))
+    # 大きい部品から引く（小さい部品の囲みが、隣の IC の囲みを削らないように）
+    plans.sort(
+        key=lambda f: (-(f[1][2] - f[1][0]) * (f[1][3] - f[1][1]), f[0].GetReference())
+    )
+    frames: Frames = {}
+    for fp, frame in plans:
+        ref = fp.GetReference()
+        silk = _layers(fp)[0]
+        keep = [r for owner, r in keepouts[silk] if owner != ref]
+        shapes = []
+        for a, c in frame_segments(frame, keep, FRAME_MIN_LEN):
+            r = grow((*a, *c), half)  # 線分は左か上から引く
+            if not LAYOUT.outline.contains_rect(r, FRAME_EDGE):
+                continue
+            shapes.append(_frame_line(fp, silk, a, c))
+            keepouts[silk].append((ref, grow(r, FRAME_SILK_GAP + half)))
+        frames[ref] = (fp, shapes)
+    return frames
 
 
 def net_code(board: pcbnew.BOARD, name: str) -> int:
@@ -369,7 +577,11 @@ def build() -> pcbnew.BOARD:
 
     silk(board)
     trim_edge_silk(board)
-    hidden = place_refs(board)
+    frames = frame_parts(board)
+    print("囲みを引いた部品:", ", ".join(sorted(frames)))
+    cut, hidden = place_refs(board, frames)
+    if cut:
+        print("囲みを切ってリファレンスを置いた部品:", ", ".join(cut))
     if hidden:
         print("リファレンスを置けず非表示:", ", ".join(hidden))
     zones(board)
