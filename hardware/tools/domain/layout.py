@@ -411,6 +411,7 @@ class BoardLayout:
     # スティッチングビアをパッドから離す距離（部品 → ビアの中心とパッドの距離）
     stitch_keep_pads: Mapping[str, float] = field(default_factory=dict)
     thickness: float = 1.6  # 基板の厚さ
+    copper: float = 0.035  # 外層の銅の厚さ（JLCPCB の 1 oz = 0.035、2 oz = 0.070）
     models: Mapping[str, Sequence[Model]] = field(default_factory=dict)  # 3D モデル
     model_rotations: Mapping[str, tuple[float, float, float]] = field(
         default_factory=dict

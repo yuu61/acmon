@@ -68,6 +68,28 @@ Frames = dict[str, tuple[pcbnew.FOOTPRINT, list[pcbnew.PCB_SHAPE]]]
 # ので、固定しないと同じ基板でも UUID と並び順の差分が出る（route.py は別の種を使う）
 UUID_SEED = 1
 
+# 外層の銅の厚さ → 最小の線幅・クリアランス mm。JLCPCB の 2 層の製造能力
+# （1 oz は 0.10 mm、2 oz は 0.16 mm）に余裕を持たせる
+MIN_FEATURE = {0.035: 0.15, 0.070: 0.2}
+# 積層の無い基板で KiCad が使う外層の銅の厚さ mm（1 oz）。これと違う基板だけ積層を書く
+KICAD_COPPER = 0.035
+SOLDER_MASK = 0.01  # ソルダーレジストの厚さ mm（KiCad の既定）
+STACKUP = """(stackup
+(layer "F.SilkS" (type "Top Silk Screen"))
+(layer "F.Paste" (type "Top Solder Paste"))
+(layer "F.Mask" (type "Top Solder Mask") (thickness {mask:g}))
+(layer "F.Cu" (type "copper") (thickness {copper:g}))
+(layer "dielectric 1" (type "core") (thickness {core:g})
+ (material "FR4") (epsilon_r 4.5) (loss_tangent 0.02))
+(layer "B.Cu" (type "copper") (thickness {copper:g}))
+(layer "B.Mask" (type "Bottom Solder Mask") (thickness {mask:g}))
+(layer "B.Paste" (type "Bottom Solder Paste"))
+(layer "B.SilkS" (type "Bottom Silk Screen"))
+(copper_finish "None")
+(dielectric_constraints no)
+)
+"""
+
 
 def pt(x: float, y: float) -> pcbnew.VECTOR2I:
     """Mm 座標を KiCad の内部単位の点にする。"""
@@ -98,8 +120,8 @@ def setup_rules(board: pcbnew.BOARD) -> None:
     ds = board.GetDesignSettings()
     ds.SetCopperLayerCount(2)
     ds.SetBoardThickness(MM(LAYOUT.thickness))
-    ds.m_TrackMinWidth = MM(0.15)
-    ds.m_MinClearance = MM(0.15)
+    ds.m_TrackMinWidth = MM(MIN_FEATURE[LAYOUT.copper])
+    ds.m_MinClearance = MM(MIN_FEATURE[LAYOUT.copper])
     ds.m_ViasMinSize = MM(0.5)
     ds.m_ViasMinAnnularWidth = MM(0.13)
     ds.m_MinThroughDrill = MM(0.3)
@@ -611,9 +633,21 @@ def save(board: pcbnew.BOARD) -> None:
 
     pcbnew は Windows では CRLF で書き、CRLF のままだと中身が同じでも git status に
     変更として出る。
+
+    外層の銅の厚さが KiCad の既定と違う基板には、積層を書き足す（ガーバーの
+    ジョブファイルに出る）。pcbnew の Python からは積層を編集できない
+    （BOARD_STACKUP が SWIG に無い）が、一度ファイルに書けば、その後 pcbnew で
+    読み書きしても残る。
     """
     pcbnew.SaveBoard(str(PCB), board)
-    PCB.write_bytes(PCB.read_bytes().replace(b"\r\n", b"\n"))
+    text = PCB.read_bytes().replace(b"\r\n", b"\n").decode("utf-8")
+    if LAYOUT.copper != KICAD_COPPER and "(stackup" not in text:
+        core = LAYOUT.thickness - 2 * (LAYOUT.copper + SOLDER_MASK)
+        block = STACKUP.format(
+            mask=SOLDER_MASK, copper=LAYOUT.copper, core=round(core, 4)
+        )
+        text = text.replace("(setup\n", "(setup\n" + block, 1)
+    PCB.write_text(text, encoding="utf-8", newline="\n")
 
 
 def tracks(board: pcbnew.BOARD) -> list[pcbnew.PCB_TRACK]:

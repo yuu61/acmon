@@ -11,7 +11,7 @@ C7,10n 100V,C_0603_1608Metric,JLC,C107059,Yageo CC0603KRX7R0BB103,10nF 100V X7R 
 C8,680u 10V,CP_Radial_D8.0mm_P3.50mm,HAND,,Panasonic EEU-FR1A681（FR、φ8×11.5、リード間 3.5mm）,電解 680µF 10V 低インピーダンス（Ag5405 の出力容量）
 C9,4.7n 2kV,C_1812_4532Metric,JLC,C309511,Yageo CC1812KKX7RDBB472,4.7nF 2kV X7R 1812（Figure 13 の C2/C3。絶縁バリアをまたぐ）
 C10,4.7n 2kV,C_1812_4532Metric,JLC,C309511,Yageo CC1812KKX7RDBB472,4.7nF 2kV X7R 1812（Figure 13 の C2/C3。絶縁バリアをまたぐ）
-F1,T1.6A H 250V,Fuseholder_Cylinder-5x20mm_Schurter_FAB_0031-355x_Horizontal_Closed,HAND,,Schurter FAB 0031.3551 + Schurter SPT 0001.2506,閉鎖型ヒューズホルダー + 交換式 5x20 管ヒューズ T1.6A 1500A@250V
+F1,T500mA H 250V,Fuseholder_Cylinder-5x20mm_Schurter_FAB_0031-355x_Horizontal_Closed,HAND,,Schurter FAB 0031.3551 + Schurter SPT 0001.2501,閉鎖型ヒューズホルダー + 交換式 5x20 管ヒューズ T500mA 1500A@250V
 J1,RPi_GPIO_2x20,PinSocket_2x20_P2.54mm_Vertical,HAND,,Samtec ESQ-120-44-G-D,40 ピン メス 2x20（裏面実装。HAT のスタッキングヘッダに挿す）
 J2,ZMPT_OUT,PinSocket_1x04_P2.54mm_Vertical,HAND,,Samtec ESQ-104-44-G-S,"ZMPT 出力（裏面実装。HAT J2 のヘッダに挿す。1=無接続 2=OUT 3,4=RET）"
 J3,9VAC_OUT,PinSocket_1x03_P2.54mm_Vertical,HAND,,Samtec ESQ-103-44-G-S,9VAC 出力（裏面実装。HAT J3 のヘッダに挿す。極性なし。3 番が HAT の GND（HAT J3 の 2 番）に当たる）
