@@ -5617,7 +5617,7 @@
 				)
 			)
 		)
-		(property "Value" "T1.6A H 250V"
+		(property "Value" "T500mA H 250V"
 			(at 40.64 50.8 90)
 			(effects
 				(font
@@ -5643,7 +5643,7 @@
 				(hide yes)
 			)
 		)
-		(property "Description" "閉鎖型ヒューズホルダー + 交換式 5x20 管ヒューズ T1.6A 1500A@250V"
+		(property "Description" "閉鎖型ヒューズホルダー + 交換式 5x20 管ヒューズ T500mA 1500A@250V"
 			(at 40.64 48.26 0)
 			(effects
 				(font
@@ -5661,7 +5661,7 @@
 				(hide yes)
 			)
 		)
-		(property "MPN" "Schurter FAB 0031.3551 + Schurter SPT 0001.2506"
+		(property "MPN" "Schurter FAB 0031.3551 + Schurter SPT 0001.2501"
 			(at 40.64 48.26 0)
 			(effects
 				(font
