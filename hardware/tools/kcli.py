@@ -21,6 +21,8 @@ if TYPE_CHECKING:
 ROOT = Path(__file__).resolve().parents[1]
 KICAD_BIN = Path(os.environ.get("KICAD_BIN", r"C:\Program Files\KiCad\10.0\bin"))
 KICAD_CLI = KICAD_BIN / "kicad-cli.exe"
+# KiCad 標準のフットプリントのライブラリ（<ライブラリ名>.pretty のフォルダが並ぶ）
+KICAD_FOOTPRINTS = KICAD_BIN.parent / "share" / "kicad" / "footprints"
 
 
 def env() -> dict[str, str]:

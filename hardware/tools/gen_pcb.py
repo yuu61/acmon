@@ -12,9 +12,9 @@ from __future__ import annotations
 
 import json
 import sys
-from pathlib import Path
 from typing import TYPE_CHECKING
 
+import kcli
 import pcbnew
 import project
 from domain.circuit import is_mounting_hole
@@ -43,7 +43,6 @@ if TYPE_CHECKING:
 BOARD = project.selected()
 LAYOUT = BOARD.layout()
 PCB = BOARD.pcb
-FPLIB = Path("C:/Program Files/KiCad/10.0/share/kicad/footprints")
 # KiCad 標準に無いフットプリントのプロジェクトライブラリ
 # （各プロジェクトの fp-lib-table に登録）
 PROJECT_FPLIBS = {"acmon": BOARD.directory / "acmon.pretty"}
@@ -495,7 +494,7 @@ def zones(board: pcbnew.BOARD) -> None:
 def _footprint(c: Component) -> pcbnew.FOOTPRINT:
     """ライブラリからフットプリントを読み、回路図の属性を写す。"""
     lib, name = c.footprint.split(":")
-    path = PROJECT_FPLIBS.get(lib, FPLIB / f"{lib}.pretty")
+    path = PROJECT_FPLIBS.get(lib, kcli.KICAD_FOOTPRINTS / f"{lib}.pretty")
     fp = pcbnew.FootprintLoad(str(path), name)
     if fp is None:
         msg = f"footprint not found: {c.footprint}"

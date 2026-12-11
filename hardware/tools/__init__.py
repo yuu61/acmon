@@ -10,9 +10,9 @@ tools/ 直下の各ファイルを直接実行する（makefile・build.py が�
                    DESIGN）、配置（pcb_layout*.py の LAYOUT）、期待ネット
                    （expected_nets*.py の SPEC）と、両基板の部品表（catalog.py）
   project.py       基板の一覧（Board）と、環境変数 ACMON_BOARD での選択
-  入口             gen_sch.py・check_netlist.py・gen_pcb.py・route.py・fab.py。
-                   対象の基板を選んで上を組み立て、結果を表示する。build.py は
-                   入口を順に呼ぶ
+  入口             gen_sch.py・check_netlist.py・gen_pcb.py・route.py・fab.py・
+                   place_search.py。対象の基板を選んで上を組み立て、結果を表示する。
+                   build.py は入口を順に呼ぶ（place_search.py は手で使う）
 
 依存の向きは 入口 → infrastructure → domain と、基板の定義 → domain。各層の
 ruff.toml（banned-api）で、domain が infrastructure・KiCad・ファイル・基板の選択と

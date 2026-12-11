@@ -64,6 +64,26 @@ make は PowerShell から実行する（MSYS2 の make）。中身は `tools/bu
 回路を変えるときは、`design*.py` と `expected_nets*.py` の両方を直し、配置は `pcb_layout*.py` で調整する。
 部品の値や品名を変えたら、配線済みの基板のまま（`--no-route`）では回路図との差分で DRC が止まるので、`make route` で作り直す。
 
+### 配置の評価と探索
+
+`tools/place_search.py` は、KiCad で基板を作らずに配置を評価する（1 回 10 ms 前後）。
+対象の基板は環境変数 `ACMON_BOARD`（`hat`・`pwr`）で選ぶ。
+
+```powershell
+python tools/place_search.py                                # 今の配置: 守る条件の違反と、ネットの長さの内訳
+python tools/place_search.py --move R3=113.9,64.8,90        # 置き換えた配置を今の配置と比べる
+python tools/place_search.py --free R12 C11 --rotate        # 指名した部品だけを動かして、長さが縮む置き場所を探す
+$env:ACMON_BOARD = "pwr"; python tools/place_search.py --weight /VMID=3   # 重みを変える（既定はベタのあるネットが 0）
+```
+
+- 守る条件は、DRC のうち配置で決まる項目（コートヤードの重なり、穴とコートヤード、パッドと基板端、パッドどうしと
+  パッドと穴のクリアランス、穴どうし、フットプリントの禁止領域）。ネットクラスの値と `.kicad_dru` の独自規則
+  （Mains 6 mm・PoE 2 mm など）を使う。シルク（リファレンス・囲み・ライブラリのシルク）と、配線・ベタとの関係
+  （クリアランス・ソルダーマスクのブリッジ・サーマル）は見ないので、最終の判定は `make fab` の DRC。
+- 長さはネットごとのラッツネスト（パッドの中心を結ぶ最小全域木）の長さで、`PLACE` のコメントにある意図（アナログ部の
+  分離など）は入らない。探索の結果は `PLACE` の行として表示するだけで、`pcb_layout*.py` は書き換えない。
+- 固定配線（`PREROUTES`）の経由点、`SILK` の文字、`ref_pos` は絶対座標なので、関わる部品を動かしたら合わせて直す。
+
 ### 配線の注意
 
 - HAT の自動配線の結果は実行環境で変わり得る。再配線したら DRC だけでなく、配線図を目で見て確かめ直す。
