@@ -29,20 +29,22 @@ add, cap, tp = _parts.add, _parts.cap, _parts.tp
 # ==========================================================================
 # A. AC100V 入力 → ヒューズ（一次側。ここから F1・T1・R1/R2・T2 の一次まで）
 # ==========================================================================
-# J4 は基板端の IEC C8 インレット。AC1_IN 側を F1 に通す。
+# AC100V は筐体のパネルに付けた IEC C14 インレットから、電線で J4 に入れる（PE は
+# J7 で GND へ）。L を 1 番につなぎ、AC1_IN 側を F1 に通す。J4 は 3 極の中央のピンを
+# 抜いた型で、L と N の間隔は 7.92mm。
 add(
     Part(
         "J4",
         "Connector_Generic:Conn_01x02",
-        "AC100V IEC C8",
-        "acmon:IEC_C8_Inlet_Schurter_4300.0104_Horizontal",
+        "AC100V IN",
+        "Connector_JST:JST_VH_B2P3-VH_1x02_P7.92mm_Vertical",
         8,
         20,
         0,
         {"1": "AC1_IN", "2": "AC2"},
         mirror=True,
-        mpn="Schurter 4300.0104",
-        desc="IEC C8 インレット 2.5A 250VAC（C7 電源コード用、基板実装）",
+        mpn="JST B2P3-VH",
+        desc="AC100V 入力 VH 7.92mm 2 極 250V ロック付き（C14 インレットから電線で）",
         assembly=Assembly.HAND,
     ),
 )
@@ -295,6 +297,24 @@ cap("C6", "100n", (78, 26.5, 0), ("+5V", "GND"))
 tp("TP1", (84, 22), "+5V")
 tp("TP2", (84, 30), "GND")
 tp("TP3", (40, 20), "VPD")
+# C14 インレットの PE を 2 次側の GND（HAT・Pi と共通）に落とす端子。T1・T2 の絶縁が
+# 破れても 2 次側が大地から浮かないようにする。筐体は樹脂なので、ほかに PE をつなぐ先は
+# 無い。J4（JST VH）と挿し間違えないよう、平形端子にする。
+add(
+    Part(
+        "J7",
+        "Connector_Generic:Conn_01x01",
+        "PE",
+        "acmon:Keystone_1212_Tab_4.8x0.8mm_P5.08mm_Vertical",
+        84,
+        36,
+        0,
+        {"1": "GND"},
+        mpn="Keystone 1212",
+        desc="PE 端子 平形 4.8x0.8mm（C14 インレットのアース線。2 次側の GND へ）",
+        assembly=Assembly.HAND,
+    ),
+)
 
 # ==========================================================================
 # D. Raspberry Pi 40 ピン（J1、裏面のソケット。HAT の J1 の延長ピンに挿す）
@@ -423,13 +443,16 @@ add(
         desc="ZMPT101B の負担抵抗 100Ω 0.1% 25ppm 薄膜",
     ),
 )
+# R3 と並列に入れ、巻線間の容量を通って来る高い周波数の雑音（L・N にそろって乗る分）を
+# 減らす。R3 との折れ点は約 16 kHz で、負担は 60 Hz で 100Ω のまま（振幅 -0.001% 以下）
+cap("C11", "100n", (44, 65, 0), ("ZMPT_OUT", "ZMPT_RET"))
 add(
     Part(
         "J2",
         "Connector_Generic:Conn_01x04",
         "ZMPT_OUT",
         FP_SOCK.format(n=4),
-        48,
+        55,
         64,
         0,
         # HAT J2 と同じ並び。1 番（HAT の 5V）はこちらでは無接続
@@ -460,7 +483,7 @@ for _i, _x in enumerate((90, 96, 102, 108), start=1):
     )
 
 TEXTS = [
-    (4, 6, "A. AC100V 入力（IEC C8、一次側）", 2.0),
+    (4, 6, "A. AC100V 入力（C14 インレットから、一次側）", 2.0),
     (50, 6, "C. 理想ダイオード → Pi の 5V", 2.0),
     (96, 6, "D. Raspberry Pi 40ピン（裏面ソケット）", 2.0),
     (4, 38, "E. 測定用トランス（二次は HAT へ。この基板の GND とは別）", 2.0),
@@ -480,15 +503,17 @@ NOTES = (
     "  （データシート 2.2.3）。\n"
     "・Pi 3.0A + HAT 0.1A は 802.3at Class 4。TP3 と TP2 の間を 5.12V に調整する。\n"
     "  R4 で昇圧、R5 で降圧。どちらも DNP、調整時は必要な片方だけを実装。\n"
-    "・ZMPT101B: 一次 29.4k×2（L/N 各 1 本）、負担 100Ω。100V で 0.170Vrms。\n"
+    "・ZMPT101B: 一次 29.4k×2（L/N 各 1 本）、負担 100Ω（C11 で\n"
+    "  16kHz より上の雑音を落とす）。100V で 0.170Vrms。\n"
     "  HAT 側の利得で ADC 入力を今までと同じ 0.75Vrms/100V に合わせる。\n"
-    "・測定系の二次（ZMPT_OUT/RET、AC9_A/B）はこの基板の GND に落とさない。"
+    "・測定系の二次（ZMPT_OUT/RET、AC9_A/B）はこの基板の GND に落とさない。\n"
+    "・C14 インレットの PE は J7 で GND に落とす（HAT・Pi の GND も接地される）。"
 )
 NOTES_POS = (100, 78)
 # 電源シンボルと PWR_FLAG（ネット, x, y）。+5V は FET（受動素子）の先なので PWR_FLAG を
 # 置く（GND と VPD は Ag5405 の出力ピンが駆動する）
 SUPPLY_FLAGS: list[tuple[str, float, float]] = [("+5V", 90, 22)]
-# AC1/AC2 は IEC C8 インレット経由で基板の外から来る
+# AC1/AC2 は筐体の C14 インレットから J4 を経て基板の外から来る
 PWR_FLAG_NETS: list[tuple[str, float, float]] = [("AC1", 12, 28), ("AC2", 18, 28)]
 
 TITLE_BLOCK = TitleBlock(

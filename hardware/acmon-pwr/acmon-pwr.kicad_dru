@@ -24,7 +24,6 @@
   (constraint clearance (min 6mm)))
 
 # 取付穴（金属のスペーサ・ねじを使われた場合も二次側として扱う）と一次側の銅箔。
-# J4 の NPTH はインレット一体の樹脂ペグ用。スペーサ・ねじには使わない。
 # 穴の縁から 7.5mm = スペーサの外接円の半径の余裕 1.5mm + 6mm
 (rule "mains_to_holes"
   (condition "A.NetClass == 'Mains' && B.Type == 'Pad' && !B.isPlated() && (B.Parent == 'H1' || B.Parent == 'H2' || B.Parent == 'H3' || B.Parent == 'H4')")

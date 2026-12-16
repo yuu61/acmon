@@ -7,8 +7,8 @@ x 100..185, y 44..100。取付穴 H1〜H4 と 40 ピンは同じ位置）。
 電源基板を build/asm/ に写し、次の 3D モデルを高さ（z）だけずらして載せる。
 
 - HAT: kicad-cli で書き出した STEP（部品の 3D モデル込み）
-- 電源基板: KiCad 基板に付いたモデルを使う。T1・絶縁シム、T2 と裏面ソケットの
-  簡易 STEP はここで生成し、acmon-pwr/acmon.3dshapes/ に置く。J4・F1・U2 は配布 STEP を
+- 電源基板: KiCad 基板に付いたモデルを使う。T1・絶縁シム、T2、J4、J7 と裏面ソケットの
+  簡易 STEP はここで生成し、acmon-pwr/acmon.3dshapes/ に置く。F1・U2 は配布 STEP を
   acmon-pwr/acmon.3dshapes/local/ に置いたときだけ写る（README.md の「配布 STEP」）。
 - Pi 4、スペーサ、ねじ頭、HAT の J1・J6 の延長ピン: 外形と高さだけの箱（簡易モデル）
 
@@ -85,6 +85,8 @@ CU = 0.07
 STANDIN_HEIGHT = {
     "T1": 23.8,  # Block AVB 1,5/2/9（Block の製品ページ、Rapid Online）
     "T2": 18.6,  # ZMPT101B（実装高さの最大。販売店の値で、メーカーの図は未確認）
+    "J4": 16.5,  # JST VH のハウジングを挿した高さ（JST eVH、電線は含まない）
+    "J7": 8.9,  # Keystone 1212（カタログ M55。受け側の端子は含まない）
 }
 
 # Pi 4 の機構図（Raspberry Pi RP-008343-DS-1）の寸法（左下の角が原点、y は上向き、mm）。
@@ -270,12 +272,15 @@ def _loop(segs: list[tuple[Point, Point]]) -> list[Point]:
 
 
 def fab_outline(fp: list[sexpr.Node], fab_layer: str) -> list[Point]:
-    """指定した Fab 層のポリゴンか、線がつくる最大の閉じた外形（部品座標）。"""
+    """指定した Fab 層のポリゴンか矩形、線がつくる最大の閉じた外形（部品座標）。"""
     for g in sexpr.findall(fp, "fp_poly"):
         if sexpr.find(g, "layer") == ["layer", fab_layer]:
             pts = sexpr.find(g, "pts")
             if pts is not None:
                 return [(float(str(xy[1])), float(str(xy[2]))) for xy in pts[1:]]
+    for g in sexpr.findall(fp, "fp_rect"):
+        if sexpr.find(g, "layer") == ["layer", fab_layer]:
+            return _rect(*_xy(g, "start"), *_xy(g, "end"))
     segs = []
     for g in sexpr.findall(fp, "fp_line"):
         layer = sexpr.find(g, "layer")
