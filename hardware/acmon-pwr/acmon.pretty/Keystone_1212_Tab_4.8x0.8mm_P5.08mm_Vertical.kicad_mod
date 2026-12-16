@@ -1,0 +1,104 @@
+(footprint "Keystone_1212_Tab_4.8x0.8mm_P5.08mm_Vertical"
+	(version 20250926)
+	(generator "pcbnew")
+	(generator_version "10.0")
+	(layer "F.Cu")
+	(descr "Keystone 1212 基板用平形端子（タブ 4.8x0.8mm、垂直）。寸法は Keystone カタログ M55 の 44 ページ: 足の間隔 5.1、足の長さ 3.8、全長 12.7（基板からの高さ 8.9）、推奨穴 Ø1.32。JLCPCB のめっき穴の公差 +0.13/-0.08 で 1.32 を下回らないよう穴は Ø1.4。2 本の足は同じ 1 番。コートヤードは絶縁カバー付きの受け側の端子を挿す空間を含む（目安）")
+	(tags "quick connect faston tab 4.8 187 Keystone 1212 THT")
+	(property "Reference" "REF**"
+		(at 2.54 -4 0)
+		(layer "F.SilkS")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Value" "Keystone_1212_Tab_4.8x0.8mm_P5.08mm_Vertical"
+		(at 2.54 4.2 0)
+		(layer "F.Fab")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Datasheet" "https://datasheet.octopart.com/1286-Keystone-datasheet-12522181.pdf"
+		(at 2.54 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Description" "Keystone 1212 PCB quick-fit male tab .187 x .032"
+		(at 2.54 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(attr through_hole)
+	(fp_rect
+		(start -0.64 -0.4)
+		(end 5.72 0.4)
+		(stroke
+			(width 0.1)
+			(type solid)
+		)
+		(fill no)
+		(layer "F.Fab")
+	)
+	(fp_line
+		(start 1.5 -0.52)
+		(end 3.58 -0.52)
+		(stroke
+			(width 0.12)
+			(type solid)
+		)
+		(layer "F.SilkS")
+	)
+	(fp_line
+		(start 1.5 0.52)
+		(end 3.58 0.52)
+		(stroke
+			(width 0.12)
+			(type solid)
+		)
+		(layer "F.SilkS")
+	)
+	(fp_rect
+		(start -1.7 -3)
+		(end 6.78 3)
+		(stroke
+			(width 0.05)
+			(type solid)
+		)
+		(fill no)
+		(layer "F.CrtYd")
+	)
+	(pad "1" thru_hole circle
+		(at 0 0)
+		(size 2.6 2.6)
+		(drill 1.4)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no)
+	)
+	(pad "1" thru_hole circle
+		(at 5.08 0)
+		(size 2.6 2.6)
+		(drill 1.4)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no)
+	)
+	(embedded_fonts no)
+)

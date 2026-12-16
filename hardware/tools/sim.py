@@ -30,8 +30,8 @@ halt_checks）。範囲の項目は、端の値をデータシートの定格と
   項目つき）。中点のピン 3 は基板では使わないので内部の節点にする
 - ZMPT101B（電源基板 design_pwr.py）: 一次電流 = 系統電圧 / 直列抵抗（R1 + R2）が
   巻数比 1:1 で二次へ流れ、負担抵抗（R3）に電圧を作る。その等価回路（正弦波源 +
-  直列の負担抵抗）。一次巻線の抵抗、比誤差・位相誤差、励磁電流は入れない
-  （-zmpt-cal で校正する分）
+  直列の負担抵抗）と、負担抵抗に並列の C11（理想のコンデンサ）。一次巻線の抵抗、
+  比誤差・位相誤差、励磁電流は入れない（-zmpt-cal で校正する分）
 - 9VAC（電源基板の測定用トランス Block AVB の二次）: 理想の正弦波源
 - PoE: 公称 48 V の DC 入力を整流して定電力負荷へ供給し、5V 側は調整済み TP3 の
   電圧範囲を与えて配線・接点・Q1 の降下を調べる。Pi は理想の電流源（0.6 → 3.0 → 0 A）
@@ -46,8 +46,17 @@ halt_checks）。範囲の項目は、端の値をデータシートの定格と
 - 電源のリップルは振幅を仮定し、データシートの電源除去の図（MCP6002・MCP3208・
   TLV758P・REF2030）の読み取りで減らす。図の条件はこの基板と違うので目安
 
+接地（PE）の影響（earth_checks。モデルを手計算と突き合わせる 1 項目のほかは参考）:
+- 2 次側の GND（節点 0）を J7 で PE に落とすと、T1・T2 の巻線間の容量に対地の電圧が
+  かかり、その電流が測定系の二次を通る。容量はデータシートに無いので、EARTH_C を目盛りに
+  した感度と、基準に届く容量・対地電圧で出す。容量は影響が最大になる端に集中させ、
+  L・N の入れ替わりも含めた最大を取る（巻線に分布する実際の値はこれより小さい）。
+  比べる相手は容量が 0 の理想で、出るのは PE に起因する分の上限（PE をつながない
+  ときの GND の対地電圧は、PSE・LAN 側の接地で変わるので計算しない）
+
 入っていないもの: IC の内部、LDO・REF2030 の安定性、PTC の遮断、配線間の結合
-（デジタル信号・クロックからの飛び込み）、GND の電流の経路（Pi の 3 A の戻り）、
+（デジタル信号・クロックからの飛び込み）、GND の電流の経路（Pi の 3 A の戻り、PE の
+ループの電流）、
 トランス（Block AVB・ZMPT101B）の漏れ磁束、ZMPT101B の周波数特性、Pi の 5V 側の容量と
 Ag5405 の負荷過渡応答（データが無い。実測する）、PCM1808 の電源除去（規定が無い）、
 LDO の雑音、I2S・SPI のデジタル側。
@@ -279,6 +288,22 @@ INJECT_OPAMP = "opamp"  # ZMPT 系統の OP アンプ（U3A）の + 入力に直
 INJECT_VREF = "vref"  # REF2030 の出力
 INJECT_5V = "5v"  # 40 ピンの 5V
 
+# ---------------------------------------------------------------------------
+# 接地（PE）の影響（参考）
+# ---------------------------------------------------------------------------
+# 一次・二次間の容量。Zeming・Block のデータシートに値が無いので、感度を示す目盛りとして
+# 使う（見積もりではない）
+EARTH_C = 100e-12
+EARTH_C_RANGE = (1e-12, 1e-7)  # 基準に届く容量を探す範囲
+EARTH_CM_HARMONIC = 180.0  # N の対地電圧に多い 3 次（60 Hz のとき）
+EARTH_CM_FREQS = (1e4, 1e5)  # L・N が PE に対してそろって動く雑音の周波数の例
+# Block AVB 1,5/2/9 の 1 巻線分: 115 V → 9 V（無負荷は 1.39 倍）、短絡電圧 31.6%、
+# 二次の定格 0.75 VA。二次から見た直列の抵抗は、短絡電圧がすべて抵抗分として出す
+T1_PRIMARY = 115.0
+T1_SECONDARY = 9.0
+T1_NO_LOAD = 1.39
+T1_OHMS = 0.316 * T1_SECONDARY**2 / 0.75
+
 SOURCE = "VSTIM"
 VALUE = re.compile(r"(\d+(?:\.\d+)?)([pnumkM]?)")
 SCALE = {"": 1.0, "p": 1e-12, "n": 1e-9, "u": 1e-6, "m": 1e-3, "k": 1e3, "M": 1e6}
@@ -381,18 +406,24 @@ def zmpt_amp() -> Part:
     return part("U3")
 
 
-def pwr_part(ref: str) -> Part:
-    """電源基板（design_pwr.py）の抵抗。"""
+def pwr_part(ref: str, lib_id: str = "Device:R") -> Part:
+    """電源基板（design_pwr.py）の抵抗（lib_id を渡せばほかの部品）。"""
     for p in PWR_DESIGN.parts:
-        if p.ref == ref and p.lib_id == "Device:R":
+        if p.ref == ref and p.lib_id == lib_id:
             return p
-    msg = f"電源基板に抵抗が無い: {ref}"
+    msg = f"電源基板に {lib_id} が無い: {ref}"
     raise KeyError(msg)
 
 
 def pwr_ohms(ref: str) -> float:
     """電源基板（design_pwr.py）の抵抗の値。"""
     return num(pwr_part(ref).value)
+
+
+def burden_cap() -> str:
+    """ZMPT101B の負担抵抗 R3 と並列のコンデンサ（電源基板の C11）。"""
+    farads = num(pwr_part("C11", "Device:C").value)
+    return f"CBURDEN {node(zmpt_out())} 0 {farads:.6g}"
 
 
 def tolerance(p: Part) -> Tol:
@@ -781,10 +812,14 @@ def flat_checks(ng: spice.Ngspice) -> list[Result]:
 
 
 def zmpt_stim(ac: float = 1.0) -> list[str]:
-    """電源基板の ZMPT101B（交流解析の振幅 ac の源 + 直列の負担抵抗。直流は 0 V）。"""
+    """電源基板の ZMPT101B（振幅 ac の源 + 直列の負担抵抗 + C11。直流は 0 V）。
+
+    二次の電流源と、それに並列の R3 を、電圧源と直列の R3 に置き換えたもの。
+    """
     return [
         f"{SOURCE} zmpt_emf 0 DC 0 AC {ac:g}",
         f"RBURDEN zmpt_emf {node(zmpt_out())} {pwr_ohms('R3'):.6g}",
+        burden_cap(),
     ]
 
 
@@ -1933,7 +1968,7 @@ def alias_checks(ng: spice.Ngspice) -> list[Result]:
         Result(
             "折り返し ZMPT → CH0（60 Hz に対する利得 → 8 kSPS での折り返し先）",
             "、".join(items),
-            "参考: J2 から先だけ。ZMPT101B 自身の帯域は入っていない",
+            "参考: R3・C11 から先だけ。ZMPT101B 自身の帯域は入っていない",
             None,
         ),
         Result(
@@ -1944,6 +1979,148 @@ def alias_checks(ng: spice.Ngspice) -> list[Result]:
             None,
         ),
     ]
+
+
+@dataclass(frozen=True)
+class EarthPath:
+    """PE の影響を見る経路（回路の条件、ADC の入力の節点）。"""
+
+    name: str
+    bench: Bench
+    probe: str
+    note: str = ""
+
+
+def earth_paths() -> tuple[EarthPath, EarthPath, EarthPath]:
+    """CH0（SPI）・VINR（I2S の ZMPT 系統）・VINL（9VAC 系統）。"""
+    pcm = find("acmon:PCM1808").pins
+    ch0 = node(find("Analog_ADC:MCP3208").pins["CH0"])
+    cut = f"。{PCM_PASS * AUDIO_FS / 1e3:.1f} kHz より上はデジタルフィルタで落ちる"
+    return (
+        EarthPath("ZMPT → CH0", Bench(), ch0),
+        EarthPath("ZMPT → VINR", Bench(jp1="23"), node(pcm["VINR"]), cut),
+        EarthPath("9VAC → VINL", Bench(), node(pcm["VINL"]), cut),
+    )
+
+
+def earth_stim(line: float, neutral: float, farads: float, end: str) -> list[str]:
+    """PE を基準にした L・N の電圧と、巻線間の容量を入れた電源基板。
+
+    ZMPT101B の一次は R1・R2 の間の短絡（1:1 の電流で二次へ）、Block AVB は理想変圧器と
+    直列の抵抗。容量は、二次の信号側の端と、一次の end 側の端（1 か 2 番ピン）の間に
+    集中させる。
+    """
+    out, acac = node(zmpt_out()), node(acac_in())
+    ratio = T1_NO_LOAD * T1_SECONDARY / T1_PRIMARY
+    lines = [
+        f"VLINE ac1 0 DC 0 AC {line:g}",
+        f"VNEUTRAL ac2 0 DC 0 AC {neutral:g}",
+        f"RPWR1 ac1 zp1 {pwr_ohms('R1'):.6g}",
+        f"RPWR2 ac2 zp2 {pwr_ohms('R2'):.6g}",
+        "VPRIMARY zp1 zp2 DC 0",
+        f"FSECONDARY 0 {out} VPRIMARY 1",
+        f"RBURDEN {out} 0 {pwr_ohms('R3'):.6g}",
+        burden_cap(),
+        f"EAVB avb_emf 0 ac1 ac2 {ratio:.6g}",
+        f"RAVB avb_emf {acac} {T1_OHMS:.6g}",
+    ]
+    if farads:
+        lines += [
+            f"CZMPT zp{end} {out} {farads:.6g}",
+            f"CAVB ac{end} {acac} {farads:.6g}",
+        ]
+    return lines
+
+
+def earth_vectors(
+    ng: spice.Ngspice, path: EarthPath, farads: float, f0: float
+) -> list[complex]:
+    """容量 0 のときに対する読みの比（容量の位置と、L・N の入れ替わりの 4 通り）。"""
+    ref = ac_at(ng, path.bench, earth_stim(1.0, 0.0, 0.0, "1"), path.probe, f0)
+    return [
+        ac_at(ng, path.bench, earth_stim(*poles, farads, end), path.probe, f0) / ref
+        for poles in ((1.0, 0.0), (0.0, -1.0))
+        for end in ("1", "2")
+    ]
+
+
+def earth_shift(ng: spice.Ngspice, path: EarthPath, farads: float, f0: float) -> float:
+    """容量による振幅の変化（4 通りの最大）。"""
+    return max(abs(abs(z) - 1) for z in earth_vectors(ng, path, farads, f0))
+
+
+def earth_c_limit(ng: spice.Ngspice, path: EarthPath, f0: float) -> str:
+    """振幅の変化が HARM_LIMIT に届く容量（対数の二分法）の文字列。"""
+    lo, hi = EARTH_C_RANGE
+    if earth_shift(ng, path, hi, f0) < HARM_LIMIT:
+        return f"{hi * 1e9:g} nF より上"
+    while hi / lo > 1 + GAIN_TOL:
+        mid = math.sqrt(lo * hi)
+        if earth_shift(ng, path, mid, f0) < HARM_LIMIT:
+            lo = mid
+        else:
+            hi = mid
+    return f"約 {lo * 1e12:.0f} pF"
+
+
+def earth_common(ng: spice.Ngspice, path: EarthPath, f0: float) -> float:
+    """L・N がそろって PE に対して 1 V 動いたときの読み（容量 EARTH_C、最大の位置）。"""
+    return max(
+        abs(ac_at(ng, path.bench, earth_stim(1.0, 1.0, EARTH_C, e), path.probe, f0))
+        for e in ("1", "2")
+    )
+
+
+def earth_checks(ng: spice.Ngspice) -> list[Result]:
+    """GND を PE に落としたとき、巻線間の容量で読みがずれる大きさ。"""
+    f0, top = 60.0, 60.0 * HARMONICS
+    paths = earth_paths()
+    pf = f"{EARTH_C * 1e12:g} pF"
+    # 容量の電流の半分は R1・R2 の一方を通って一次電流も変えるので、直接の分の 1.5 倍
+    hand = 1.5 * 2 * math.pi * f0 * EARTH_C * zmpt_series() / 2
+    got = max(abs(z - 1) for z in earth_vectors(ng, paths[0], EARTH_C, f0))
+    out = [
+        Result(
+            f"PE の結合のモデル（{paths[0].name}、{pf}、{f0:g} Hz のベクトルのずれ）",
+            pct(got),
+            f"手計算 {pct(hand)} ± {GAIN_TOL:.0%}",
+            abs(got / hand - 1) <= GAIN_TOL,
+        )
+    ]
+    for path in paths:
+        base = LINE_V * abs(
+            ac_at(ng, path.bench, earth_stim(1.0, 0.0, 0.0, "1"), path.probe, f0)
+        )
+        shift = [earth_shift(ng, path, EARTH_C, x) for x in (f0, top)]
+        third = earth_common(ng, path, EARTH_CM_HARMONIC) / base
+        noise = [(x, earth_common(ng, path, x)) for x in EARTH_CM_FREQS]
+        worst = max(v for _, v in noise)
+        limit = earth_c_limit(ng, path, f0)
+        out += [
+            Result(
+                f"PE: {path.name} の振幅の変化（{pf} あたり、最大）",
+                f"{f0:g} Hz {small_pct(shift[0])}、{top:g} Hz {small_pct(shift[1])}"
+                "（その次数自身に対して）",
+                f"参考: {f0:g} Hz で {pct(HARM_LIMIT)} に届く容量は {limit}",
+                None,
+            ),
+            Result(
+                f"PE: N の対地電圧 1 V（{EARTH_CM_HARMONIC:g} Hz）が {path.name} に"
+                f"出る大きさ（{pf} あたり）",
+                f"{LINE_V:g} V に対して {small_pct(third)}",
+                f"参考: {pct(HARM_LIMIT)} に届く対地電圧 {HARM_LIMIT / third:.1f} V",
+                None,
+            ),
+            Result(
+                f"PE: L・N にそろって乗る雑音 1 V が {path.name} に出る大きさ"
+                f"（{pf} あたり）",
+                f"{amp_text(noise)}（{LINE_V:g} V の RMS への上乗せは"
+                f"最大 {small_pct(math.hypot(1, worst / base) - 1)}）",
+                f"参考: {LINE_V:g} V のとき {base * 1e3:.0f} mV{path.note}",
+                None,
+            ),
+        ]
+    return out
 
 
 def main() -> int:
@@ -1966,6 +2143,7 @@ def main() -> int:
         noise_checks,
         ripple_checks,
         alias_checks,
+        earth_checks,
     ):
         results += check(ng)
     for r in results:
