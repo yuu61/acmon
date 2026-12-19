@@ -7,7 +7,8 @@ tools/ 直下の各ファイルを直接実行する（makefile・build.py が�
   infrastructure/  KiCad とのやり取り（回路図の組み立て、kicad-cli での書き出しと
                    読み込み）と、発注ファイルの CSV
   基板の定義       domain の型で書いた基板ごとのデータ: 設計データ（design*.py の
-                   DESIGN）、配置（pcb_layout*.py の LAYOUT）、期待ネット
+                   DESIGN）、配置（pcb_layout*.py の LAYOUT。電源基板の銅の形は
+                   pcb_copper_pwr.py）、期待ネット
                    （expected_nets*.py の SPEC）と、両基板の部品表（catalog.py）
   project.py       基板の一覧（Board）と、環境変数 ACMON_BOARD での選択
   入口             gen_sch.py・check_netlist.py・gen_pcb.py・route.py・fab.py・

@@ -20,6 +20,7 @@ import project
 from domain.circuit import is_mounting_hole
 from domain.layout import (
     REF_GAP,
+    ZONE_CLEARANCE,
     Arc,
     Rect,
     RefObstacles,
@@ -60,6 +61,7 @@ FRAME_PAD_GAP = 0.1
 FRAME_SILK_GAP = 0.1  # ほかの部品のシルク・基板の文字・リファレンスとの隙間 mm
 FRAME_MIN_LEN = 0.3  # これより短い切れ端は引かない mm
 FRAME_EDGE = 0.3  # 基板端との距離 mm（trim_edge_silk と同じ）
+SILK_AXIS = 1e-4  # 線分を水平・垂直とみなす、両端のずれ mm
 
 # 部品の参照 → (部品, 引いた囲みの線)
 Frames = dict[str, tuple[pcbnew.FOOTPRINT, list[pcbnew.PCB_SHAPE]]]
@@ -330,6 +332,41 @@ def trim_edge_silk(board: pcbnew.BOARD) -> None:
                 fp.Remove(g)
 
 
+def trim_pad_silk(board: pcbnew.BOARD) -> None:
+    """ほかの部品のパッドに掛かるライブラリのシルク線を、その所だけ切り欠く。
+
+    スルーホールのパッドは反対の面にも出るので、反対の面に載る部品の外形の線に掛かる
+    ことがある。切るのは水平か垂直の線分だけで、印の多角形や斜めの線は触らない。
+    """
+    for layer, mask in (
+        (pcbnew.F_SilkS, pcbnew.F_Mask),
+        (pcbnew.B_SilkS, pcbnew.B_Mask),
+    ):
+        pads = [
+            (fp.GetReference(), box(p.GetBoundingBox(), FRAME_PAD_GAP))
+            for fp in board.GetFootprints()
+            for p in fp.Pads()
+            if p.IsOnLayer(mask)
+        ]
+        for fp in board.GetFootprints():
+            for g in list(fp.GraphicalItems()):
+                is_line = g.GetLayer() == layer and g.GetClass() == "PCB_SHAPE"
+                if not is_line or g.GetShape() != pcbnew.SHAPE_T_SEGMENT:
+                    continue
+                a, c = sorted((_mm_point(g.GetStart()), _mm_point(g.GetEnd())))
+                width = pcbnew.ToMM(g.GetWidth())
+                keep = [
+                    grow(r, width / 2)
+                    for ref, r in pads
+                    if ref != fp.GetReference() and overlaps(box(g.GetBoundingBox()), r)
+                ]
+                if not keep or min(abs(a[0] - c[0]), abs(a[1] - c[1])) > SILK_AXIS:
+                    continue
+                fp.Remove(g)
+                for p, q in cut_segment(a, c, keep, FRAME_MIN_LEN):
+                    _silk_line(fp, layer, width, p, q)
+
+
 def _layers(fp: pcbnew.FOOTPRINT) -> tuple[int, int]:
     """部品の実装面のシルクと Fab の層。"""
     if fp.IsFlipped():
@@ -416,10 +453,21 @@ def _frame_line(
     fp: pcbnew.FOOTPRINT, layer: int, a: tuple[float, float], c: tuple[float, float]
 ) -> pcbnew.PCB_SHAPE:
     """部品に囲みの線を 1 本足す。"""
+    return _silk_line(fp, layer, FRAME_WIDTH, a, c)
+
+
+def _silk_line(
+    fp: pcbnew.FOOTPRINT,
+    layer: int,
+    width: float,
+    a: tuple[float, float],
+    c: tuple[float, float],
+) -> pcbnew.PCB_SHAPE:
+    """部品に幅 width のシルクの線を 1 本足す。"""
     seg = pcbnew.PCB_SHAPE(fp)
     seg.SetShape(pcbnew.SHAPE_T_SEGMENT)
     seg.SetLayer(layer)
-    seg.SetWidth(MM(FRAME_WIDTH))
+    seg.SetWidth(MM(width))
     seg.SetStart(pt(*a))
     seg.SetEnd(pt(*c))
     fp.Add(seg)
@@ -499,11 +547,11 @@ PAD_CONNECTIONS = {
 def zones(board: pcbnew.BOARD) -> None:
     """配置データのベタを置く（充填は呼び出し側）。"""
     layers = {"F.Cu": pcbnew.F_Cu, "B.Cu": pcbnew.B_Cu}
-    for net, layer, outline_pts, priority in LAYOUT.zones:
+    for net, layer, outline_pts, priority, *clearance in LAYOUT.zones:
         z = pcbnew.ZONE(board)
         z.SetLayer(layers[layer])
         z.SetNetCode(net_code(board, net))
-        z.SetLocalClearance(MM(0.3))
+        z.SetLocalClearance(MM(clearance[0] if clearance else ZONE_CLEARANCE))
         z.SetMinThickness(MM(0.25))
         z.SetThermalReliefGap(MM(0.4))
         z.SetThermalReliefSpokeWidth(MM(0.4))
@@ -602,6 +650,7 @@ def build() -> pcbnew.BOARD:
 
     silk(board)
     trim_edge_silk(board)
+    trim_pad_silk(board)
     frames = frame_parts(board)
     print("囲みを引いた部品:", ", ".join(sorted(frames)))
     cut, hidden = place_refs(board, frames)

@@ -10,7 +10,8 @@
 | `tools/design.py` / `tools/design_pwr.py` | 回路の正（部品・接続・LCSC 番号・設計メモ） |
 | `tools/catalog.py` | 両基板で使う抵抗・コンデンサ・BAV99・テストポイントの部品表（LCSC 番号） |
 | `tools/expected_nets.py` / `tools/expected_nets_pwr.py` | データシートのピン番号から起こした期待ネット |
-| `tools/pcb_layout.py` / `tools/pcb_layout_pwr.py` | 部品配置と固定配線（`PREROUTES`） |
+| `tools/pcb_layout.py` / `tools/pcb_layout_pwr.py` | 部品配置と固定配線（`PREROUTES`）、シルクの文字とリファレンスの位置 |
+| `tools/pcb_copper_pwr.py` | 電源基板のベタの外形と固定配線（`pcb_layout_pwr.py` が読む） |
 | `tools/domain/` / `tools/infrastructure/` | 回路・基板の型と規則 / KiCad とのやり取り（層の分け方は `tools/__init__.py`） |
 | `tools/sim.py` | アナログ部のシミュレーション |
 | `tools/assembly.py` | Pi・HAT・電源基板を重ねた 3D（箱で表した部品の寸法と出典は定数） |
@@ -26,6 +27,7 @@
 | `fab/acmon-*-sch.pdf` | 回路図 |
 | `fab/acmon-*-3d*.png`、`fab/acmon-*-layout-*.svg` | 3D 外観（斜め・真上・裏面）と配線図（表面・裏面。裏面は裏から見た向き） |
 | `fab/acmon-asm-3d*.png` | 重ねた完成予想（左手前・右手前・正面）。Pi 4 の部品とスペーサは外形と高さの簡易モデル |
+| `explorations/joint.tar.gz` | 今の配置を選んだ 2 枚重ねの配置探索（CUDA）の道具と記録。`explorations/` で展開し、中の `joint/README.md` から読む |
 
 ### 配布 STEP
 
@@ -100,7 +102,10 @@ $env:ACMON_BOARD = "pwr"; python tools/place_search.py --weight /VMID=3   # 重�
 
 ### 配線の注意
 
+- **HAT は基板のファイル（`acmon-hat.kicad_pcb`）が配線の正本**。Freerouting の結果に手を入れてあるので、
+  `make route-hat` で作り直すと今の配線は戻らない。部品を動かさない変更は、配線済みの基板のまま `make` を通す。
 - HAT の自動配線の結果は実行環境で変わり得る。再配線したら DRC だけでなく、配線図を目で見て確かめ直す。
+- 電源基板は `make route-pwr` で、同じ基板が `pcb_layout_pwr.py` と `pcb_copper_pwr.py` から作り直せる。
 - HAT の +5V と 5V 監視（ADC_CH7）、電源基板の全配線は `PREROUTES` で固定している（理由はハードウェア設計 §6）。
 - Freerouting は `acmon-hat.kicad_dru` にある J6（PoE）の 2 mm を知らない。再配線で J6 の近くに配線が通ると DRC で止まる。
   GND スティッチのビアは `pcb_layout.py` の `STITCH_KEEP_PADS` で J6 から離している。
