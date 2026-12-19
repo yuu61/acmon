@@ -22,7 +22,10 @@ Rect = tuple[float, float, float, float]  # x0, y0, x1, y1
 Corner = tuple[float, float, float]  # 多角形の頂点 x, y と角の R
 # 3D モデルのファイルと、(x, y, z) のずらし（z は基板の表面から）
 Model = tuple[str, tuple[float, float, float]]
-Zone = tuple[str, str, list[Point], int]  # ネット, 層, 外形の頂点, 優先度
+# ネット, 層, 外形の頂点, 優先度。5 つ目を書くと、そのベタだけの離隔 mm になる
+# （書かなければ ZONE_CLEARANCE）
+Zone = tuple[str, str, list[Point], int] | tuple[str, str, list[Point], int, float]
+ZONE_CLEARANCE = 0.3  # ベタとほかのネットの銅の離隔 mm
 NetClass = tuple[float, float, tuple[str, ...]]  # クリアランス, 線幅, ネット
 # x, y, 文字, サイズ（高さ、または (幅, 高さ)）, 層, 回転
 SilkText = tuple[float, float, str, float | tuple[float, float], str, float]
