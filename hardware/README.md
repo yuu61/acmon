@@ -27,6 +27,7 @@
 | `fab/acmon-*-sch.pdf` | 回路図 |
 | `fab/acmon-*-3d*.png`、`fab/acmon-*-layout-*.svg` | 3D 外観（斜め・真上・裏面）と配線図（表面・裏面。裏面は裏から見た向き） |
 | `fab/acmon-asm-3d*.png` | 重ねた完成予想（左手前・右手前・正面）。Pi 4 の部品とスペーサは外形と高さの簡易モデル |
+| `explorations/joint.tar.gz` | 今の配置を選んだ 2 枚重ねの配置探索（CUDA）の道具と記録。`explorations/` で展開し、中の `joint/README.md` から読む |
 
 ### 配布 STEP
 
